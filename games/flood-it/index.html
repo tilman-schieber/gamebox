@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flood-It</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1 class="logo">Flood-It</h1>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <label>Size
+        <select id="size">
+          <option value="8">8 × 8</option>
+          <option value="12" selected>12 × 12</option>
+          <option value="16">16 × 16</option>
+        </select>
+      </label>
+      <label>Difficulty
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <div id="board" class="board"></div>
+    <div id="palette" class="palette"></div>
+    <p id="moves" class="moves"></p>
+    <p id="status" class="status" aria-live="polite"></p>
+    <p class="help">Pick a colour to recolour the region in the top-left corner. Make the whole board one colour before you run out of moves. Keys <kbd>1</kbd>–<kbd>6</kbd> also pick colours.</p>
+  </main>
+
+  <script src="flood-it.js"></script>
+</body>
+</html>

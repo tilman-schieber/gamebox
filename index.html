@@ -4,16 +4,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Games</title>
+  <script src="games/shared/theme.js"></script>
+  <link rel="stylesheet" href="games/shared/theme.css">
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; background: #faf8ef; color: #776e65; max-width: 640px; margin: 40px auto; padding: 0 16px; }
-    a { color: #8f7a66; font-weight: 700; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    .header { display: flex; align-items: center; justify-content: space-between; }
+    h1 { color: var(--text-strong); }
+    a { color: var(--accent); font-weight: 700; }
     li { margin: 8px 0; }
   </style>
 </head>
 <body>
-  <h1>Games</h1>
+  <header class="header">
+    <h1>Games</h1>
+    <button class="theme-toggle" type="button" data-theme-toggle></button>
+  </header>
   <ul>
     <li><a href="games/2048/">2048</a></li>
+    <li><a href="games/sudoku/">Sudoku</a></li>
+    <li><a href="games/flood-it/">Flood-It</a></li>
+    <li><a href="games/minesweeper/">Minesweeper</a></li>
+    <li><a href="games/hearts/">Hearts</a></li>
+    <li><a href="games/sokoban/">Sokoban</a></li>
   </ul>
 </body>
 </html>

@@ -1,0 +1,59 @@
+/* Shared colours for all games. Games use these variables and never hard-code
+   page colours. Tile colours in 2048 are the exception: they stay the same in
+   both themes so the numbers are always recognisable. */
+
+:root {
+  color-scheme: light;
+  --bg: #faf8ef;
+  --surface: #ffffff;
+  --board: #bbada0;
+  --empty: #cdc1b4;
+  --line: #bbada0;
+  --text: #776e65;
+  --text-strong: #3c3a32;
+  --text-muted: #8f7a66;
+  --on-board: #f9f6f2;
+  --on-accent: #ffffff;
+  --accent: #8f7a66;
+  --accent-hover: #7f6a57;
+  --focus: #f67c5f;
+  --danger: #c0392b;
+  --info: #2f6fdb;
+  --highlight: #f0e6c8;
+  --radius: 6px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1d1c1a;
+  --surface: #2a2825;
+  --board: #4a4640;
+  --empty: #3a3632;
+  --line: #4a4640;
+  --text: #e6e0d4;
+  --text-strong: #f5f0e6;
+  --text-muted: #b8ae9f;
+  --on-board: #f9f6f2;
+  --on-accent: #1d1c1a;
+  --accent: #b39b82;
+  --accent-hover: #c4ad95;
+  --focus: #f09a7a;
+  --danger: #ff7a6b;
+  --info: #7aa7ff;
+  --highlight: #4a4330;
+}
+
+.theme-toggle {
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.theme-toggle:hover { border-color: var(--accent); }
+.theme-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

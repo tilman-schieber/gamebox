@@ -1,0 +1,163 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  justify-content: center;
+  padding: 24px 12px;
+}
+
+.container {
+  width: 100%;
+  max-width: 520px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.logo {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-strong);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.controls label {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  gap: 4px;
+}
+
+select {
+  font: inherit;
+  font-size: 16px;
+  text-transform: none;
+  letter-spacing: normal;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.btn {
+  font: inherit;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: none;
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.btn:hover { background: var(--accent-hover); }
+
+.btn.toggle {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.btn.toggle.active {
+  background: var(--highlight);
+  border-color: var(--accent);
+}
+
+.btn:focus-visible,
+select:focus-visible,
+.cell:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.mines {
+  margin: 0 0 8px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* ---------- board ---------- */
+
+.board {
+  --cols: 9;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  gap: 2px;
+  padding: 4px;
+  background: var(--board);
+  border-radius: 8px;
+  user-select: none;
+}
+
+.cell {
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: clamp(11px, 2.6vw, 18px);
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cell:hover:not(.open) { background: var(--accent-hover); }
+
+/* Open cells use the surface colour; their numbers have fixed colours so
+   they are readable in both themes. */
+.cell.open {
+  background: var(--surface);
+  cursor: default;
+}
+
+.cell.n1 { color: #2f6fdb; }
+.cell.n2 { color: #2e8b57; }
+.cell.n3 { color: #d62828; }
+.cell.n4 { color: #3b1d8f; }
+.cell.n5 { color: #8b1d1d; }
+.cell.n6 { color: #0f8b8d; }
+.cell.n7 { color: #222; }
+.cell.n8 { color: #777; }
+
+.cell.mine { color: var(--danger); }
+.cell.flag { color: var(--danger); }
+.cell.wrong { background: var(--highlight); }
+
+.status {
+  min-height: 1.6em;
+  margin: 12px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.help {
+  margin: 12px 0 0;
+  font-size: 14px;
+  text-align: center;
+}

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sudoku</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1 class="logo">Sudoku</h1>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <label>Size
+        <select id="size">
+          <option value="4">4 × 4</option>
+          <option value="6">6 × 6</option>
+          <option value="9" selected>9 × 9</option>
+        </select>
+      </label>
+      <label>Difficulty
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <div id="board" class="board"></div>
+    <div id="pad" class="pad"></div>
+    <p id="status" class="status" aria-live="polite"></p>
+    <p class="help">Click a cell, then type a number or use the buttons. Arrow keys move, <kbd>0</kbd> or <kbd>Backspace</kbd> clears. Red cells repeat a number in their row, column or box.</p>
+  </main>
+
+  <script src="sudoku.js"></script>
+</body>
+</html>

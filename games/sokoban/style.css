@@ -1,0 +1,198 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  justify-content: center;
+  padding: 24px 12px;
+}
+
+.container {
+  width: 100%;
+  max-width: 520px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.logo {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-strong);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.controls select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.btn {
+  font: inherit;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: none;
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) { background: var(--accent-hover); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+
+.btn:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.info {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+
+.title {
+  font-weight: 800;
+  font-size: 18px;
+  color: var(--text-strong);
+}
+
+.moves {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* ---------- board ---------- */
+
+.board {
+  --cols: 7;
+  --rows: 7;
+  /* Largest cell size that fits both the width and a reasonable height. */
+  --cell: min(calc((100vw - 56px) / var(--cols)), calc(440px / var(--cols)));
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--cell));
+  grid-template-rows: repeat(var(--rows), var(--cell));
+  justify-content: center;
+  padding: 0;
+  margin: 0 auto;
+}
+
+.cell {
+  position: relative;
+  width: var(--cell);
+  height: var(--cell);
+}
+
+.cell.wall {
+  background: var(--text-strong);
+  opacity: 0.85;
+}
+
+.cell.floor {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-sizing: border-box;
+}
+
+/* Target: a small dot in the middle of the floor. */
+.cell.target::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28%;
+  height: 28%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  box-sizing: border-box;
+}
+
+/* Box: a crate-like square. */
+.cell.box::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border-radius: 4px;
+  background: #c9893f;
+  border: 2px solid #8b5a22;
+  box-sizing: border-box;
+  z-index: 1;
+}
+
+.cell.box.on-target::before {
+  background: #7fb069;
+  border-color: #3f6b2a;
+}
+
+/* Player: a round figure. */
+.cell.player::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52%;
+  height: 52%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--info);
+  border: 2px solid var(--text-strong);
+  box-sizing: border-box;
+  z-index: 2;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 14px;
+}
+
+.status {
+  min-height: 1.6em;
+  margin: 10px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.help {
+  margin: 12px 0 0;
+  font-size: 14px;
+  text-align: center;
+}
+
+kbd {
+  font-family: inherit;
+  font-size: 12px;
+  background: var(--surface);
+  border-radius: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+}

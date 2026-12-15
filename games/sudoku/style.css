@@ -1,0 +1,178 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  justify-content: center;
+  padding: 24px 12px;
+}
+
+.container {
+  width: 100%;
+  max-width: 480px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.logo {
+  margin: 0;
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-strong);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.controls label {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  gap: 4px;
+}
+
+select {
+  font: inherit;
+  font-size: 16px;
+  text-transform: none;
+  letter-spacing: normal;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.btn {
+  font: inherit;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--on-accent);
+  border: none;
+  border-radius: var(--radius);
+  padding: 10px 18px;
+  cursor: pointer;
+}
+
+.btn:hover { background: var(--accent-hover); }
+.btn:focus-visible,
+select:focus-visible,
+.cell:focus-visible,
+.pad-btn:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------- board ---------- */
+
+.board {
+  --n: 9;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  grid-template-rows: repeat(var(--n), 1fr);
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--board);
+  border: 3px solid var(--board);
+  border-radius: 8px;
+  overflow: hidden;
+  gap: 1px;
+}
+
+.cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: var(--surface);
+  color: var(--info);
+  font: inherit;
+  /* Scales with board size: about half the cell width. */
+  font-size: calc(240px / var(--n));
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Thicker lines between boxes (box-shadow, so the grid layout stays even). */
+.cell.box-right { box-shadow: 2px 0 0 var(--line); }
+.cell.box-bottom { box-shadow: 0 2px 0 var(--line); }
+.cell.box-right.box-bottom { box-shadow: 2px 0 0 var(--line), 0 2px 0 var(--line); }
+
+.cell.given {
+  color: var(--text-strong);
+  font-weight: 800;
+  cursor: default;
+}
+
+.cell.selected { background: var(--highlight); }
+
+.cell.conflict { color: var(--danger); }
+
+/* ---------- number pad ---------- */
+
+.pad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  justify-content: center;
+}
+
+.pad-btn {
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pad-btn:hover { background: var(--highlight); }
+
+.pad-clear { color: var(--danger); }
+
+.status {
+  min-height: 1.6em;
+  margin: 12px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.help {
+  margin: 12px 0 0;
+  font-size: 14px;
+  text-align: center;
+}
+
+kbd {
+  font-family: inherit;
+  font-size: 12px;
+  background: var(--surface);
+  border-radius: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+}

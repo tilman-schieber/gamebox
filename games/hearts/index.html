@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hearts</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1 class="logo">Hearts</h1>
+      <div class="header-buttons">
+        <button id="new-game" class="btn" type="button">New game</button>
+        <button class="theme-toggle" type="button" data-theme-toggle></button>
+      </div>
+    </header>
+
+    <div id="scores" class="scores"></div>
+    <div id="table" class="table"></div>
+
+    <div class="actions">
+      <button id="pass" class="btn" type="button" hidden>Pass selected</button>
+      <button id="next-round" class="btn" type="button" hidden>Next round</button>
+    </div>
+    <p id="status" class="status" aria-live="polite"></p>
+    <p class="help">Avoid hearts and the Queen of Spades: each heart is 1 point and the Queen is 13. Play the 2 of clubs to start. In the passing phase, click three cards and press Pass selected. Lowest score wins at 100.</p>
+  </main>
+
+  <script src="hearts.js"></script>
+</body>
+</html>

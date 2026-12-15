@@ -1,10 +1,12 @@
 // Cache-first service worker: the game works offline once it has been loaded once.
-const CACHE = '2048-v1';
+const CACHE = '2048-v2';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './game.js',
+  '../shared/theme.css',
+  '../shared/theme.js',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minesweeper</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <h1 class="logo">Minesweeper</h1>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <label>Size
+        <select id="level">
+          <option value="small">9 × 9 · 10 mines</option>
+          <option value="medium" selected>12 × 12 · 24 mines</option>
+          <option value="large">16 × 16 · 40 mines</option>
+        </select>
+      </label>
+      <button id="flag-mode" class="btn toggle" type="button" aria-pressed="false">Flag mode</button>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <p id="mines" class="mines"></p>
+    <div id="board" class="board"></div>
+    <p id="status" class="status" aria-live="polite"></p>
+    <p class="help">Click to open a cell. Right-click, or use Flag mode on touch screens, to mark a mine. The first click is always safe.</p>
+  </main>
+
+  <script src="minesweeper.js"></script>
+</body>
+</html>
