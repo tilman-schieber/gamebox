@@ -141,3 +141,16 @@ test('the game ends once someone reaches 100, and the lowest score wins', () => 
 });
 
 console.log('hearts tests done');
+
+test('shooting the moon gives everyone else 26', () => {
+  const all = H.deck().filter((c) => H.points(c) > 0);
+  const captured = [[], all, [], []];
+  assert.strictEqual(H.moonShooter(captured), 1);
+  assert.deepStrictEqual(H.roundScores(captured), [26, 0, 26, 26]);
+});
+
+test('without a moon, round scores are the points taken', () => {
+  const captured = [[{ s: 'H', r: 2 }], [{ s: 'S', r: 12 }], [], []];
+  assert.strictEqual(H.moonShooter(captured), -1);
+  assert.deepStrictEqual(H.roundScores(captured), [1, 13, 0, 0]);
+});

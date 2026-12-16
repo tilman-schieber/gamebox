@@ -1,163 +1,126 @@
-* { box-sizing: border-box; }
+/* Minesweeper board. Layout and controls come from shared/base.css. */
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  display: flex;
-  justify-content: center;
-  padding: 24px 12px;
-}
+.container { max-width: 560px; }
 
-.container {
-  width: 100%;
-  max-width: 520px;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.logo {
-  margin: 0;
-  font-size: 44px;
-  font-weight: 800;
-  line-height: 1;
-  color: var(--text-strong);
-}
-
-.controls {
+/* Mines left, time and best time. */
+.stats {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 8px;
 }
 
-.controls label {
+.stat {
+  margin: 0;
   display: flex;
-  flex-direction: column;
-  font-size: 13px;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  letter-spacing: 1px;
-  gap: 4px;
-}
-
-select {
-  font: inherit;
-  font-size: 16px;
-  text-transform: none;
-  letter-spacing: normal;
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.btn {
-  font: inherit;
-  font-weight: 700;
-  background: var(--accent);
-  color: var(--on-accent);
-  border: none;
-  border-radius: var(--radius);
-  padding: 10px 16px;
-  cursor: pointer;
-}
-
-.btn:hover { background: var(--accent-hover); }
-
-.btn.toggle {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line);
-}
-
-.btn.toggle.active {
-  background: var(--highlight);
-  border-color: var(--accent);
-}
-
-.btn:focus-visible,
-select:focus-visible,
-.cell:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.mines {
-  margin: 0 0 8px;
-  font-weight: 700;
   color: var(--text-muted);
 }
 
-/* ---------- board ---------- */
+.stat[hidden] { display: none; }
+
+.stat strong {
+  font-size: 1.05rem;
+  letter-spacing: normal;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
 
 .board {
   --cols: 9;
   display: grid;
-  grid-template-columns: repeat(var(--cols), 1fr);
-  gap: 2px;
-  padding: 4px;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 3px;
+  padding: 10px;
   background: var(--board);
-  border-radius: 8px;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.1);
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
+/* Unopened cells look raised; opened cells sit flat in the board. */
 .cell {
   aspect-ratio: 1 / 1;
   min-width: 0;
   padding: 0;
   border: none;
-  border-radius: 3px;
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: 4px;
+  background: linear-gradient(160deg, var(--surface), var(--empty));
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.5);
+  color: var(--text-strong);
   font: inherit;
-  font-size: clamp(11px, 2.6vw, 18px);
+  font-size: clamp(11px, 2.7vw, 18px);
   font-weight: 800;
-  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.12s ease, transform 0.06s ease;
 }
 
-.cell:hover:not(.open) { background: var(--accent-hover); }
+.cell:hover:not(.open):not(:disabled) {
+  background: linear-gradient(160deg, var(--surface), var(--highlight));
+}
 
-/* Open cells use the surface colour; their numbers have fixed colours so
-   they are readable in both themes. */
+.cell:active:not(.open) { transform: scale(0.94); }
+
 .cell.open {
-  background: var(--surface);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
   cursor: default;
 }
 
+/* Number colours are fixed so they read the same in both themes. */
 .cell.n1 { color: #2f6fdb; }
 .cell.n2 { color: #2e8b57; }
 .cell.n3 { color: #d62828; }
 .cell.n4 { color: #3b1d8f; }
 .cell.n5 { color: #8b1d1d; }
 .cell.n6 { color: #0f8b8d; }
-.cell.n7 { color: #222; }
+.cell.n7 { color: #333; }
 .cell.n8 { color: #777; }
 
-.cell.mine { color: var(--danger); }
-.cell.flag { color: var(--danger); }
-.cell.wrong { background: var(--highlight); }
+.cell.flag { color: var(--danger); font-size: 0.9em; }
 
-.status {
-  min-height: 1.6em;
-  margin: 12px 0 0;
-  font-size: 20px;
-  font-weight: 700;
-  text-align: center;
+.cell.mine {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 18%, var(--bg));
+  font-size: 1.1em;
 }
 
-.help {
-  margin: 12px 0 0;
-  font-size: 14px;
-  text-align: center;
+.cell.wrong {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 30%, var(--bg));
+  font-weight: 800;
+}
+
+.cell:focus-visible { outline-offset: -2px; }
+
+/* Newly opened cells settle in. */
+.cell.reveal { animation: reveal 0.16s ease-out; }
+
+@keyframes reveal {
+  from { opacity: 0.3; transform: scale(0.8); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.reveal { animation: none; }
+}
+
+/* Keep the 16 x 16 board inside a narrow phone screen. */
+@media (max-width: 520px) {
+  .board { gap: 2px; padding: 6px; border-radius: 10px; }
+  .cell { border-radius: 3px; }
 }

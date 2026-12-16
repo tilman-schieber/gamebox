@@ -1,102 +1,60 @@
-* { box-sizing: border-box; }
+/* Flood-It board and palette. Layout and controls come from shared/base.css. */
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  display: flex;
-  justify-content: center;
-  padding: 24px 12px;
-}
-
-.container {
-  width: 100%;
-  max-width: 480px;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.logo {
-  margin: 0;
-  font-size: 48px;
-  font-weight: 800;
-  line-height: 1;
-  color: var(--text-strong);
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.controls label {
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  gap: 4px;
-}
-
-select {
-  font: inherit;
-  font-size: 16px;
-  text-transform: none;
-  letter-spacing: normal;
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.btn {
-  font: inherit;
-  font-weight: 700;
-  background: var(--accent);
-  color: var(--on-accent);
-  border: none;
-  border-radius: var(--radius);
-  padding: 10px 18px;
-  cursor: pointer;
-}
-
-.btn:hover { background: var(--accent-hover); }
-.btn:focus-visible,
-select:focus-visible,
-.swatch:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-/* ---------- board ---------- */
+.container { max-width: 540px; }
 
 .board {
   --n: 12;
+  position: relative;
   display: grid;
   grid-template-columns: repeat(var(--n), 1fr);
   grid-template-rows: repeat(var(--n), 1fr);
   width: 100%;
   aspect-ratio: 1 / 1;
-  gap: 1px;
-  background: var(--board);
-  border: 3px solid var(--board);
-  border-radius: 8px;
-  overflow: hidden;
+  gap: 2px;
+  padding: 6px;
+  background: var(--text-strong);
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.1);
 }
 
 .cell {
-  transition: background-color 0.15s ease;
+  border-radius: 3px;
+  transition: background-color 0.15s ease var(--delay, 0ms), box-shadow 0.18s ease;
 }
+
+/* A flooded cell pops as the wave reaches it. */
+.cell.flood { animation: flood 0.32s ease-out both; animation-delay: var(--delay, 0ms); }
+
+@keyframes flood {
+  0%   { transform: scale(1); filter: brightness(1); }
+  45%  { transform: scale(0.82); filter: brightness(1.35); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell { transition: none; }
+  .cell.flood { animation: none; }
+}
+
+/* The region the next move recolours: its cells merge (covering the gaps) and its outer edge is outlined. */
+.cell { position: relative; }
+
+.cell.region::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  background: inherit;
+  border: 0 solid #fff;
+  border-radius: 1px;
+  box-shadow: none;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cell.edge-t::after { border-top-width: 3px; }
+.cell.edge-b::after { border-bottom-width: 3px; }
+.cell.edge-l::after { border-left-width: 3px; }
+.cell.edge-r::after { border-right-width: 3px; }
 
 /* ---------- colour palette ---------- */
 
@@ -104,8 +62,7 @@ select:focus-visible,
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 14px;
 }
 
 .swatch {
@@ -113,40 +70,51 @@ select:focus-visible,
   height: 52px;
   border-radius: 50%;
   border: 3px solid var(--surface);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
   cursor: pointer;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition: transform 0.12s ease;
 }
 
-.swatch:hover { transform: scale(1.08); }
-.swatch:disabled { opacity: 0.4; cursor: default; transform: none; }
-.swatch.current { outline: 3px solid var(--text-strong); outline-offset: 3px; }
+.swatch:hover:not(:disabled) { transform: translateY(-3px) scale(1.06); }
+.swatch:active:not(:disabled) { transform: scale(0.96); }
+.swatch:disabled { opacity: 0.4; cursor: default; }
+.swatch.current:disabled { opacity: 1; }
+.swatch.current {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--text-strong);
+}
 
-.moves {
-  margin: 14px 0 0;
-  text-align: center;
-  font-size: 16px;
+/* ---------- moves ---------- */
+
+.moves-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.meter {
+  --left: 1;
+  width: min(100%, 320px);
+  height: 10px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  width: calc(var(--left) * 100%);
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s ease, background-color 0.3s ease;
+}
+
+.meter.low span { background: var(--danger); }
+
+.moves-text {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
   color: var(--text-muted);
-}
-
-.status {
-  min-height: 1.6em;
-  margin: 6px 0 0;
-  font-size: 20px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.help {
-  margin: 12px 0 0;
-  font-size: 14px;
-  text-align: center;
-}
-
-kbd {
-  font-family: inherit;
-  font-size: 12px;
-  background: var(--surface);
-  border-radius: 3px;
-  padding: 1px 6px;
-  border: 1px solid var(--line);
 }

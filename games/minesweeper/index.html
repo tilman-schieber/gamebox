@@ -6,12 +6,16 @@
   <title>Minesweeper</title>
   <script src="../shared/theme.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="container">
     <header class="header">
-      <h1 class="logo">Minesweeper</h1>
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Minesweeper</h1>
+      </div>
       <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
@@ -23,14 +27,18 @@
           <option value="large">16 × 16 · 40 mines</option>
         </select>
       </label>
-      <button id="flag-mode" class="btn toggle" type="button" aria-pressed="false">Flag mode</button>
+      <button id="flag-mode" class="btn ghost" type="button" aria-pressed="false">Flag mode</button>
       <button id="new-game" class="btn" type="button">New game</button>
     </div>
 
-    <p id="mines" class="mines"></p>
+    <div class="stats">
+      <p class="stat">Mines <strong id="mines">0</strong></p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+    </div>
     <div id="board" class="board"></div>
     <p id="status" class="status" aria-live="polite"></p>
-    <p class="help">Click to open a cell. Right-click, or use Flag mode on touch screens, to mark a mine. The first click is always safe.</p>
+    <p class="help">Click to open a cell. Right-click, long-press or use Flag mode to mark a mine. Click a number whose mines are all flagged to open the cells around it. The first click is always safe.</p>
   </main>
 
   <script src="minesweeper.js"></script>

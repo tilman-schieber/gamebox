@@ -42,18 +42,3 @@
   --info: #7aa7ff;
   --highlight: #4a4330;
 }
-
-.theme-toggle {
-  font: inherit;
-  font-size: 14px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.theme-toggle:hover { border-color: var(--accent); }
-.theme-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

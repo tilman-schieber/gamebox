@@ -106,17 +106,45 @@
         Minesweeper.place(state.board, state.mines, r, c, state.rng);
         state.status = 'playing';
       }
-      if (Minesweeper.reveal(state.board, r, c) === 'mine') {
-        for (let y = 0; y < state.board.rows; y++) {
-          for (let x = 0; x < state.board.cols; x++) {
-            if (state.board.mine[y][x]) state.board.open[y][x] = true;
+      return Minesweeper.settle(state, Minesweeper.reveal(state.board, r, c) === 'mine');
+    },
+
+    /**
+     * Chording: on an open number whose neighbouring flags match it, open every
+     * other closed neighbour. A wrong flag means this can hit a mine.
+     */
+    chord(state, r, c) {
+      const b = state.board;
+      if (state.status !== 'playing' || !b.open[r][c] || b.mine[r][c] || b.count[r][c] === 0) return state;
+      const around = Minesweeper.neighbors(b, r, c);
+      if (around.filter(([y, x]) => b.flag[y][x]).length !== b.count[r][c]) return state;
+      let hit = false;
+      for (const [y, x] of around) {
+        if (Minesweeper.reveal(b, y, x) === 'mine') hit = true;
+      }
+      return Minesweeper.settle(state, hit);
+    },
+
+    /** After opening cells: a mine loses (and shows all mines), otherwise check for a win. */
+    settle(state, hitMine) {
+      const b = state.board;
+      if (hitMine) {
+        for (let y = 0; y < b.rows; y++) {
+          for (let x = 0; x < b.cols; x++) {
+            if (b.mine[y][x]) b.open[y][x] = true;
           }
         }
         state.status = 'lost';
-      } else if (Minesweeper.isWon(state.board)) {
+      } else if (Minesweeper.isWon(b)) {
         state.status = 'won';
       }
       return state;
+    },
+
+    /** Seconds as m:ss. */
+    formatTime(seconds) {
+      const s = Math.max(0, Math.floor(seconds));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     },
 
     flag(state, r, c) {
@@ -134,18 +162,60 @@
 
   // ---------------------------------------------------------------- UI
 
+  const LONG_PRESS_MS = 400;
+
   const els = {
     board: document.getElementById('board'),
     level: document.getElementById('level'),
     newGame: document.getElementById('new-game'),
     flagMode: document.getElementById('flag-mode'),
     mines: document.getElementById('mines'),
+    time: document.getElementById('time'),
+    best: document.getElementById('best'),
+    bestStat: document.getElementById('best-stat'),
     status: document.getElementById('status'),
   };
 
   let state = null;
   let cellEls = null;
   let flagging = false;
+  let startedAt = 0;
+  let elapsed = 0;
+  let ticker = null;
+  let newBest = false;
+  let pressTimer = null;
+  let longPressed = false;
+
+  function bestKey() {
+    return `minesweeper-best-${els.level.value}`;
+  }
+
+  function loadBest() {
+    try {
+      const v = parseInt(localStorage.getItem(bestKey()), 10);
+      return Number.isFinite(v) ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveBest(seconds) {
+    try {
+      localStorage.setItem(bestKey(), String(seconds));
+    } catch {
+      // Storage can be unavailable (private mode); the best time just isn't kept.
+    }
+  }
+
+  function stopTimer() {
+    clearInterval(ticker);
+    ticker = null;
+  }
+
+  function cellAt(target) {
+    const el = target.closest('.cell');
+    return el ? [Number(el.dataset.r), Number(el.dataset.c)] : null;
+  }
 
   function build() {
     const { rows, cols } = state.board;
@@ -158,25 +228,47 @@
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'cell';
-        el.addEventListener('click', () => onCell(r, c));
-        el.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          Minesweeper.flag(state, r, c);
-          render();
-        });
+        el.dataset.r = r;
+        el.dataset.c = c;
         els.board.appendChild(el);
         cellEls[r].push(el);
       }
     }
   }
 
-  function onCell(r, c) {
-    if (flagging) {
-      Minesweeper.flag(state, r, c);
-    } else {
-      Minesweeper.open(state, r, c);
+  function act(fn, r, c) {
+    const before = state.status;
+    fn(state, r, c);
+    if (before === 'ready' && state.status !== 'ready') {
+      startedAt = Date.now();
+      ticker = setInterval(renderTime, 250);
     }
+    if (before !== state.status && (state.status === 'won' || state.status === 'lost')) finish();
     render();
+  }
+
+  function finish() {
+    stopTimer();
+    elapsed = Math.floor((Date.now() - startedAt) / 1000);
+    if (state.status !== 'won') return;
+    const best = loadBest();
+    newBest = best === null || elapsed < best;
+    if (newBest) saveBest(elapsed);
+  }
+
+  function onCell(r, c) {
+    if (state.board.open[r][c]) {
+      act(Minesweeper.chord, r, c);
+    } else if (flagging) {
+      act(Minesweeper.flag, r, c);
+    } else {
+      act(Minesweeper.open, r, c);
+    }
+  }
+
+  function renderTime() {
+    const secs = state.status === 'playing' ? (Date.now() - startedAt) / 1000 : elapsed;
+    els.time.textContent = Minesweeper.formatTime(secs);
   }
 
   function render() {
@@ -184,10 +276,16 @@
     for (let r = 0; r < b.rows; r++) {
       for (let c = 0; c < b.cols; c++) {
         const el = cellEls[r][c];
+        const wasOpen = el.classList.contains('open');
         el.className = 'cell';
         el.textContent = '';
-        if (b.open[r][c]) {
+        if (state.status === 'lost' && b.flag[r][c]) {
+          // After a loss: a flag on a mine was right and stays; a flag on a safe cell is marked wrong.
+          el.classList.add(b.mine[r][c] ? 'flag' : 'wrong');
+          el.textContent = b.mine[r][c] ? '⚑' : '✕';
+        } else if (b.open[r][c]) {
           el.classList.add('open');
+          if (!wasOpen) el.classList.add('reveal');
           if (b.mine[r][c]) {
             el.classList.add('mine');
             el.textContent = '✹';
@@ -199,12 +297,16 @@
           el.classList.add('flag');
           el.textContent = '⚑';
         }
-        if (state.status === 'lost' && b.mine[r][c] && b.flag[r][c]) el.classList.add('wrong');
       }
     }
-    els.mines.textContent = `Mines left: ${state.mines - Minesweeper.flagCount(b)}`;
+    els.mines.textContent = state.mines - Minesweeper.flagCount(b);
+    renderTime();
+    const best = loadBest();
+    els.bestStat.hidden = best === null;
+    if (best !== null) els.best.textContent = Minesweeper.formatTime(best);
+    const time = Minesweeper.formatTime(elapsed);
     els.status.textContent = {
-      won: 'You cleared the field!',
+      won: newBest ? `Cleared in ${time}. New best!` : `You cleared the field in ${time}!`,
       lost: 'Boom. Try again.',
     }[state.status] || '';
     els.flagMode.setAttribute('aria-pressed', String(flagging));
@@ -212,9 +314,48 @@
   }
 
   function newGame() {
+    stopTimer();
+    clearTimeout(pressTimer);
+    elapsed = 0;
+    newBest = false;
     state = Minesweeper.newGame(els.level.value);
     build();
     render();
+  }
+
+  els.board.addEventListener('click', (e) => {
+    const cell = cellAt(e.target);
+    if (!cell) return;
+    // The click that ends a long press must not also open the cell.
+    if (longPressed) {
+      longPressed = false;
+      return;
+    }
+    onCell(...cell);
+  });
+
+  els.board.addEventListener('contextmenu', (e) => {
+    const cell = cellAt(e.target);
+    if (!cell) return;
+    e.preventDefault();
+    // Touch browsers also fire contextmenu on a long press, which already flagged.
+    if (longPressed) return;
+    act(Minesweeper.flag, ...cell);
+  });
+
+  // Touch: a long press toggles the flag.
+  els.board.addEventListener('pointerdown', (e) => {
+    longPressed = false;
+    const cell = cellAt(e.target);
+    if (!cell || e.pointerType === 'mouse') return;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      act(Minesweeper.flag, ...cell);
+    }, LONG_PRESS_MS);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    els.board.addEventListener(type, () => clearTimeout(pressTimer));
   }
 
   els.newGame.addEventListener('click', newGame);

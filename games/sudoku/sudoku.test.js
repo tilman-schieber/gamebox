@@ -79,4 +79,70 @@ test('isSolved rejects empty and conflicting grids', () => {
   assert.strictEqual(S.isSolved(wrong), false);
 });
 
+test('isPeer covers row, column and box only', () => {
+  assert.ok(S.isPeer(9, 4, 4, 4, 0), 'row');
+  assert.ok(S.isPeer(9, 4, 4, 8, 4), 'column');
+  assert.ok(S.isPeer(9, 4, 4, 3, 5), 'box');
+  assert.ok(!S.isPeer(9, 4, 4, 0, 0));
+  // 6x6 boxes are 2 rows by 3 columns.
+  assert.ok(S.isPeer(6, 0, 0, 1, 2));
+  assert.ok(!S.isPeer(6, 0, 0, 2, 1));
+});
+
+test('toggleNote adds sorted and removes, without changing the input', () => {
+  const notes = S.emptyNotes(4);
+  const a = S.toggleNote(notes, 1, 2, 3);
+  const b = S.toggleNote(a, 1, 2, 1);
+  assert.deepStrictEqual(b[1][2], [1, 3]);
+  assert.deepStrictEqual(S.toggleNote(b, 1, 2, 3)[1][2], [1]);
+  assert.deepStrictEqual(notes[1][2], [], 'input untouched');
+  assert.deepStrictEqual(a[1][2], [3], 'input untouched');
+});
+
+test('placeValue clears the cell notes and removes the value from peer notes', () => {
+  const grid = S.empty(9);
+  let notes = S.emptyNotes(9);
+  notes[4][4] = [2, 5];  // the target cell
+  notes[4][0] = [5, 7];  // same row
+  notes[8][4] = [5];     // same column
+  notes[3][5] = [1, 5];  // same box
+  notes[0][0] = [5, 6];  // not a peer
+  const before = JSON.stringify({ grid, notes });
+
+  const out = S.placeValue(grid, notes, 4, 4, 5);
+  assert.strictEqual(out.grid[4][4], 5);
+  assert.deepStrictEqual(out.notes[4][4], []);
+  assert.deepStrictEqual(out.notes[4][0], [7]);
+  assert.deepStrictEqual(out.notes[8][4], []);
+  assert.deepStrictEqual(out.notes[3][5], [1]);
+  assert.deepStrictEqual(out.notes[0][0], [5, 6]);
+  assert.strictEqual(JSON.stringify({ grid, notes }), before, 'inputs untouched');
+});
+
+test('placeValue with 0 clears value and notes but leaves peers alone', () => {
+  const grid = S.empty(4);
+  grid[0][0] = 2;
+  const notes = S.emptyNotes(4);
+  notes[0][1] = [2];
+  const out = S.placeValue(grid, notes, 0, 0, 0);
+  assert.strictEqual(out.grid[0][0], 0);
+  assert.deepStrictEqual(out.notes[0][0], []);
+  assert.deepStrictEqual(out.notes[0][1], [2]);
+});
+
+test('countValues counts each number on the board', () => {
+  const g = S.generate(4, seeded(3));
+  g[0][0] = 0;
+  const counts = S.countValues(g);
+  assert.strictEqual(counts.length, 5);
+  assert.strictEqual(counts.slice(1).reduce((a, b) => a + b), 15);
+  assert.ok(counts.slice(1).every((k) => k === 4 || k === 3));
+});
+
+test('formatTime shows m:ss', () => {
+  assert.strictEqual(S.formatTime(0), '0:00');
+  assert.strictEqual(S.formatTime(9999), '0:09');
+  assert.strictEqual(S.formatTime(754000), '12:34');
+});
+
 console.log('sudoku tests done');

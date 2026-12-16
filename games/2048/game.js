@@ -245,6 +245,15 @@
     renderOverlay();
   }
 
+  /** A "+N" that rises from the score box and fades. */
+  function floatScore(points) {
+    const el = document.createElement('span');
+    el.className = 'score-float';
+    el.textContent = `+${points}`;
+    el.addEventListener('animationend', () => el.remove());
+    els.score.parentElement.appendChild(el);
+  }
+
   function updateScores() {
     els.score.textContent = state.score;
     els.best.textContent = best;
@@ -326,7 +335,9 @@
     if (next === state) return;
 
     const pending = slideTiles(next);
+    const gained = next.score - state.score;
     state = next;
+    if (gained > 0) floatScore(gained);
     if (state.score > best) {
       best = state.score;
       saveBest(best);

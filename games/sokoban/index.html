@@ -6,12 +6,16 @@
   <title>Sokoban</title>
   <script src="../shared/theme.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="container">
     <header class="header">
-      <h1 class="logo">Sokoban</h1>
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Sokoban</h1>
+      </div>
       <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
@@ -32,8 +36,7 @@
       <button id="undo" class="btn" type="button">Undo</button>
       <button id="restart" class="btn" type="button">Restart</button>
     </div>
-    <p id="status" class="status" aria-live="polite"></p>
-    <p class="help">Push every box onto a target. Arrow keys or WASD move, <kbd>U</kbd> or <kbd>Backspace</kbd> undoes, <kbd>R</kbd> restarts.</p>
+    <p class="help">Push every crate onto a target. Move with the arrow keys or WASD, swipe, or tap a cell to walk there. Tap a crate next to the worker to push it. <kbd>U</kbd> or <kbd>Z</kbd> undoes, <kbd>R</kbd> restarts.</p>
   </main>
 
   <script src="levels.js"></script>

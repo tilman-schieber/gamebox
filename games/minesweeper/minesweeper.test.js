@@ -91,4 +91,43 @@ test('mines left counts flags', () => {
   assert.strictEqual(M.flagCount(b), 1);
 });
 
+function playing(rows, cols, mines) {
+  return { board: boardWithMines(rows, cols, mines), mines: mines.length, status: 'playing' };
+}
+
+test('chord opens the other neighbours when the flags match', () => {
+  // Mine at (0,0); (1,1) shows 1. Opening (2,2), a zero, floods the rest.
+  const s = playing(4, 4, [[0, 0]]);
+  s.board.open[1][1] = true;
+  M.toggleFlag(s.board, 0, 0);
+  M.chord(s, 1, 1);
+  for (const [y, x] of M.neighbors(s.board, 1, 1)) {
+    assert.strictEqual(s.board.open[y][x], !(y === 0 && x === 0));
+  }
+  assert.strictEqual(s.status, 'won');
+});
+
+test('chord does nothing when the flags do not match', () => {
+  const s = playing(3, 3, [[0, 0]]);
+  s.board.open[1][1] = true;
+  M.chord(s, 1, 1);
+  assert.strictEqual(s.board.open.flat().filter(Boolean).length, 1);
+  assert.strictEqual(s.status, 'playing');
+});
+
+test('chord with a wrong flag hits the mine and loses', () => {
+  const s = playing(3, 3, [[0, 0]]);
+  s.board.open[1][1] = true;
+  M.toggleFlag(s.board, 2, 2);
+  M.chord(s, 1, 1);
+  assert.strictEqual(s.status, 'lost');
+  assert.strictEqual(s.board.open[0][0], true);
+});
+
+test('formatTime shows m:ss', () => {
+  assert.strictEqual(M.formatTime(0), '0:00');
+  assert.strictEqual(M.formatTime(9.7), '0:09');
+  assert.strictEqual(M.formatTime(125), '2:05');
+});
+
 console.log('minesweeper tests done');

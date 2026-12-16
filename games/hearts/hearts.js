@@ -1,11 +1,12 @@
 /* Hearts — the card game, for you and three computer opponents.
  *
- * Standard rules, without "shooting the moon":
+ * Standard rules:
  * - Each round, cards are passed left, right, across, then not at all.
  * - The holder of the 2 of clubs leads the first trick.
  * - Hearts cannot be led until a heart has been played (broken), unless a player has only hearts.
  * - Players must follow suit. Without the led suit, the first trick cannot take points.
  * - Hearts are 1 point each, the Queen of Spades is 13. The lowest score after someone reaches 100 wins.
+ * - Taking all 26 points "shoots the moon": that player scores 0 and everyone else 26.
  *
  * The rules live in `Hearts` (pure functions, no DOM) so they can be tested.
  */
@@ -169,6 +170,18 @@
       return captured.map((cards) => cards.reduce((sum, c) => sum + Hearts.points(c), 0));
     },
 
+    /** Seat that took all 26 points ("shot the moon"), or -1. */
+    moonShooter(captured) {
+      return Hearts.roundPoints(captured).indexOf(26);
+    },
+
+    /** Points added to each score for the round. Shooting the moon gives everyone else 26 instead. */
+    roundScores(captured) {
+      const shooter = Hearts.moonShooter(captured);
+      if (shooter < 0) return Hearts.roundPoints(captured);
+      return [0, 1, 2, 3].map((seat) => (seat === shooter ? 0 : 26));
+    },
+
     addRound(scores, roundPoints) {
       return scores.map((s, i) => s + roundPoints[i]);
     },
@@ -225,146 +238,186 @@
 
   const els = {
     table: document.getElementById('table'),
-    scores: document.getElementById('scores'),
+    hand: document.getElementById('hand'),
     status: document.getElementById('status'),
-    pass: document.getElementById('pass'),
-    nextRound: document.getElementById('next-round'),
     newGame: document.getElementById('new-game'),
   };
   const NAMES = ['You', 'Ada', 'Bo', 'Cy'];
   // Seats around the table: 0 bottom (you), 1 left, 2 top, 3 right.
-  const POS = { 0: 'bottom', 1: 'left', 2: 'top', 3: 'right' };
+  const POS = ['bottom', 'left', 'top', 'right'];
+  const PASS_ARROW = { left: '←', right: '→', across: '↑' };
+  const PLAY_DELAY = 600;   // a computer's thinking time
+  const SHOW_TRICK = 900;   // how long a full trick stays before it is collected
+  const SWEEP = 350;        // the trick sliding to its winner; matches the CSS
 
   let scores = [0, 0, 0, 0];
   let roundNo = 0;
   let st = null;        // round state
   let selected = [];    // cards you have chosen to pass
+  let received = [];    // cards passed to you this round, shown until you play
   let timer = null;     // scheduled computer move or trick collection
+  let fresh = null;     // the card just played, which flies in
+  let sweeping = false; // the full trick is sliding to its winner
 
-  function cardEl(card, opts = {}) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'card' + (card.s === 'H' || card.s === 'D' ? ' red' : '');
-    b.textContent = Hearts.label(card);
-    b.disabled = !!opts.disabled;
-    if (opts.selected) b.classList.add('selected');
-    if (opts.playable) b.classList.add('playable');
-    if (opts.onClick) b.addEventListener('click', opts.onClick);
-    return b;
+  const key = (c) => c.s + c.r;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
   }
 
-  function renderScores() {
-    els.scores.innerHTML = '';
-    NAMES.forEach((name, i) => {
-      const cell = document.createElement('div');
-      cell.className = 'score' + (i === Hearts.YOU ? ' you' : '');
-      const who = document.createElement('span');
-      who.className = 'who';
-      who.textContent = name;
-      const total = document.createElement('span');
-      total.className = 'total';
-      total.textContent = scores[i];
-      const round = document.createElement('span');
-      round.className = 'round';
-      if (st && st.captured) {
-        const taken = Hearts.roundPoints(st.captured)[i];
-        round.textContent = `+${taken} this round`;
-      }
-      cell.append(who, total, round);
-      els.scores.appendChild(cell);
-    });
+  /** A card face: rank and suit in the corner, a large suit in the middle. */
+  function cardFace(card, tag = 'div') {
+    const c = el(tag, 'card' + (card.s === 'H' || card.s === 'D' ? ' red' : ''));
+    const rank = Hearts.label(card).slice(0, -1);
+    const suit = Hearts.SUIT_SYMBOL[card.s];
+    const corner = el('span', 'corner');
+    corner.append(el('span', 'rank', rank), el('span', 'suit', suit));
+    c.append(corner, el('span', 'pip', suit));
+    c.setAttribute('aria-label', Hearts.label(card));
+    return c;
   }
 
-  function renderTable() {
-    els.table.innerHTML = '';
-    for (const seat of [2, 1, 3, 0]) {
-      const area = document.createElement('div');
-      area.className = `seat ${POS[seat]}`;
-      const label = document.createElement('div');
-      label.className = 'label';
-      label.textContent = NAMES[seat];
-      const hand = document.createElement('div');
-      hand.className = 'hand';
+  function seatBadge(seat) {
+    const pts = st.captured ? Hearts.roundPoints(st.captured)[seat] : 0;
+    const badge = el('div', `seat ${POS[seat]}`);
+    if (st.phase === 'play' && st.turn === seat && !sweeping) badge.classList.add('turn');
+    const avatar = el('div', 'avatar', NAMES[seat][0]);
+    const meta = el('div', 'meta');
+    meta.append(el('span', 'name', NAMES[seat]));
+    const score = el('span', 'score', String(scores[seat]));
+    if (pts) score.append(el('span', 'taken', ` +${pts}`));
+    meta.append(score);
+    badge.append(avatar, meta);
+    const left = st.hands[seat].length;
+    if (seat !== Hearts.YOU && left > 0) {
+      const backs = el('div', 'backs');
+      for (let i = 0; i < Math.min(left, 5); i++) backs.append(el('span', 'cardback'));
+      backs.append(el('span', 'count', String(left)));
+      badge.append(backs);
+    }
+    return badge;
+  }
 
-      if (seat === Hearts.YOU) {
-        const myTurn = st.phase === 'play' && st.turn === Hearts.YOU;
-        const legal = myTurn ? Hearts.legalCards(st, Hearts.YOU) : [];
-        const passing = st.phase === 'pass';
-        for (const card of st.hands[Hearts.YOU]) {
-          const chosen = selected.some((c) => same(c, card));
-          const playable = legal.some((c) => same(c, card));
-          hand.appendChild(cardEl(card, {
-            selected: chosen,
-            playable,
-            disabled: !(playable || passing),
-            onClick: () => onCardClick(card),
-          }));
-        }
-      } else {
-        for (let i = 0; i < st.hands[seat].length; i++) {
-          const back = document.createElement('div');
-          back.className = 'card back';
-          hand.appendChild(back);
-        }
-      }
-      area.append(label, hand);
-      els.table.appendChild(area);
+  function renderCenter() {
+    const center = el('div', 'center');
+
+    if (st.phase === 'pass') {
+      const box = el('div', 'panel');
+      box.append(el('div', 'arrow', PASS_ARROW[st.passDir]));
+      box.append(el('p', null, `Pass 3 cards ${st.passDir === 'across' ? 'across to Bo' : `to the ${st.passDir}`}`));
+      const btn = el('button', 'btn', selected.length === 3 ? 'Pass cards' : `Pick ${3 - selected.length} more`);
+      btn.type = 'button';
+      btn.disabled = selected.length !== 3;
+      btn.addEventListener('click', confirmPass);
+      box.append(btn);
+      center.append(box);
+      return center;
     }
 
-    const middle = document.createElement('div');
-    middle.className = 'trick';
+    if (st.phase === 'done') {
+      center.append(roundPanel());
+      return center;
+    }
+
+    const winner = st.trick.length === 4 ? Hearts.trickWinner(st.trick) : -1;
     for (const { seat, card } of st.trick) {
-      const slot = document.createElement('div');
-      slot.className = `played ${POS[seat]}`;
-      slot.appendChild(cardEl(card, { disabled: true }));
-      middle.appendChild(slot);
+      const c = cardFace(card);
+      c.classList.add('played', POS[seat]);
+      if (fresh && key(fresh) === key(card)) c.classList.add('fresh');
+      if (seat === winner) c.classList.add('winner');
+      if (sweeping) c.classList.add('sweep', 'to-' + POS[winner]);
+      center.append(c);
     }
-    els.table.appendChild(middle);
+    return center;
   }
 
-  function roundSummary() {
-    const pts = Hearts.roundPoints(st.captured);
-    return `Round over. ${pts.map((p, i) => `${NAMES[i]} +${p}`).join(', ')}.`;
+  /** Points for the round just played, and the button to go on. */
+  function roundPanel() {
+    const box = el('div', 'panel summary');
+    const over = Hearts.gameOver(scores);
+    const shooter = Hearts.moonShooter(st.captured);
+    const pts = Hearts.roundScores(st.captured);
+    if (over) {
+      const win = Hearts.winners(scores);
+      box.append(el('h2', null, win.includes(Hearts.YOU) ? 'You win!' : `${win.map((i) => NAMES[i]).join(' & ')} wins`));
+    } else {
+      box.append(el('h2', null, `Round ${roundNo}`));
+    }
+    if (shooter >= 0) box.append(el('p', 'moon', `${NAMES[shooter]} shot the moon! 🌙`));
+    const list = el('ol', 'standings');
+    const order = [0, 1, 2, 3].sort((a, b) => scores[a] - scores[b]);
+    for (const seat of order) {
+      const li = el('li', seat === Hearts.YOU ? 'you' : null);
+      li.append(el('span', 'who', NAMES[seat]), el('span', 'plus', pts[seat] ? `+${pts[seat]}` : '–'),
+        el('span', 'sum', String(scores[seat])));
+      list.append(li);
+    }
+    box.append(list);
+    const btn = el('button', 'btn', over ? 'New game' : 'Next round');
+    btn.type = 'button';
+    btn.addEventListener('click', over ? newGame : startRound);
+    box.append(btn);
+    return box;
+  }
+
+  function renderHand() {
+    els.hand.innerHTML = '';
+    const myTurn = st.phase === 'play' && st.turn === Hearts.YOU && !sweeping;
+    const legal = myTurn ? Hearts.legalCards(st, Hearts.YOU) : [];
+    const passing = st.phase === 'pass';
+    els.hand.classList.toggle('my-turn', myTurn);
+    for (const card of st.hands[Hearts.YOU]) {
+      const slot = el('div', 'slot');
+      const c = cardFace(card, 'button');
+      c.type = 'button';
+      const playable = passing || legal.some((x) => same(x, card));
+      c.disabled = !playable;
+      if (playable) c.classList.add('playable');
+      if (myTurn && !playable) c.classList.add('dim');
+      if (selected.some((x) => same(x, card))) c.classList.add('selected');
+      if (received.some((x) => same(x, card))) c.classList.add('received');
+      c.addEventListener('click', () => onCardClick(card));
+      slot.append(c);
+      els.hand.append(slot);
+    }
   }
 
   function statusText() {
-    if (st.phase === 'pass') return `Pick 3 cards to pass ${st.passDir}.`;
-    if (st.phase === 'done') {
-      if (Hearts.gameOver(scores)) {
-        const names = Hearts.winners(scores).map((i) => NAMES[i]).join(' and ');
-        return `Game over. ${names} wins with ${Math.min(...scores)} points.`;
-      }
-      return roundSummary();
+    if (st.phase === 'pass') return 'Choose three cards to pass.';
+    if (st.phase === 'done') return '';
+    if (sweeping || st.trick.length === 4) {
+      const w = Hearts.trickWinner(st.trick);
+      return w === Hearts.YOU ? 'You take the trick.' : `${NAMES[w]} takes the trick.`;
     }
-    if (st.turn === Hearts.YOU) return st.trick.length === 0 ? 'Your turn: lead a card.' : 'Your turn.';
-    return `${NAMES[st.turn]} is playing…`;
+    if (st.turn === Hearts.YOU) {
+      if (st.firstTrick && st.trick.length === 0) return 'Your lead: play the 2♣.';
+      if (st.trick.length === 0) return st.heartsBroken ? 'Your lead.' : 'Your lead. Hearts are not broken yet.';
+      return 'Your turn.';
+    }
+    return `${NAMES[st.turn]} is thinking…`;
   }
 
   function render() {
-    renderScores();
-    renderTable();
-    const passing = st.phase === 'pass';
-    els.pass.hidden = !passing;
-    els.pass.disabled = selected.length !== 3;
-    els.nextRound.hidden = !(st.phase === 'done' && !Hearts.gameOver(scores));
+    els.table.innerHTML = '';
+    for (const seat of [2, 1, 3, 0]) els.table.append(seatBadge(seat));
+    els.table.append(renderCenter());
+    if (st.heartsBroken && st.phase === 'play') els.table.append(el('div', 'broken', '♥ broken'));
+    renderHand();
     els.status.textContent = statusText();
   }
 
   function startRound() {
     const deal = Hearts.deal(Math.random, roundNo);
     selected = [];
+    received = [];
+    fresh = null;
     if (deal.passDir === 'none') {
       st = Hearts.startPlay(deal.hands, 'none', null, scores, roundNo);
     } else {
-      st = {
-        hands: deal.hands,
-        passDir: deal.passDir,
-        captured: [[], [], [], []],
-        trick: [],
-        phase: 'pass',
-        scores,
-        roundNo,
-      };
+      st = { hands: deal.hands, passDir: deal.passDir, captured: null, trick: [], phase: 'pass', scores, roundNo };
     }
     render();
     schedule();
@@ -374,6 +427,9 @@
     if (st.phase !== 'pass' || selected.length !== 3) return;
     const picks = [selected.slice()];
     for (let seat = 1; seat < 4; seat++) picks.push(Hearts.botPickPass(st.hands[seat]));
+    // Remember the three cards passed to you, so they stand out until you play.
+    const from = [1, 2, 3].find((s) => Hearts.passTarget(s, st.passDir) === Hearts.YOU);
+    received = picks[from].slice();
     st = Hearts.startPlay(st.hands, st.passDir, picks, scores, roundNo);
     selected = [];
     render();
@@ -388,49 +444,60 @@
       render();
       return;
     }
-    if (st.phase !== 'play' || st.turn !== Hearts.YOU) return;
+    if (st.phase !== 'play' || st.turn !== Hearts.YOU || sweeping) return;
     if (!Hearts.legalCards(st, Hearts.YOU).some((c) => same(c, card))) return;
     st = Hearts.play(st, Hearts.YOU, card);
+    fresh = card;
+    received = [];
     render();
     schedule();
+  }
+
+  function later(fn, ms) {
+    timer = setTimeout(() => { timer = null; fn(); }, ms);
   }
 
   /** Next step of the round: collect a finished trick, let a computer play, or wait for you. */
   function schedule() {
     if (timer || st.phase !== 'play') return;
     if (st.trick.length === 4) {
-      timer = setTimeout(() => {
-        timer = null;
-        st = Hearts.collect(st);
-        if (st.phase === 'done') {
-          scores = Hearts.addRound(scores, Hearts.roundPoints(st.captured));
-          roundNo++;
-        }
+      later(() => {
+        sweeping = true;
         render();
-        schedule();
-      }, 900);
+        later(() => {
+          sweeping = false;
+          fresh = null;
+          st = Hearts.collect(st);
+          if (st.phase === 'done') {
+            scores = Hearts.addRound(scores, Hearts.roundScores(st.captured));
+            roundNo++;
+          }
+          render();
+          schedule();
+        }, SWEEP);
+      }, SHOW_TRICK);
       return;
     }
     if (st.turn === Hearts.YOU) return;
-    timer = setTimeout(() => {
-      timer = null;
+    later(() => {
       const seat = st.turn;
-      st = Hearts.play(st, seat, Hearts.botPlay(st, seat));
+      const card = Hearts.botPlay(st, seat);
+      st = Hearts.play(st, seat, card);
+      fresh = card;
       render();
       schedule();
-    }, 550);
+    }, PLAY_DELAY);
   }
 
   function newGame() {
     if (timer) clearTimeout(timer);
     timer = null;
+    sweeping = false;
     scores = [0, 0, 0, 0];
     roundNo = 0;
     startRound();
   }
 
-  els.pass.addEventListener('click', confirmPass);
-  els.nextRound.addEventListener('click', startRound);
   els.newGame.addEventListener('click', newGame);
 
   newGame();

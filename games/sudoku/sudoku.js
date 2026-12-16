@@ -154,6 +154,55 @@
       if (grid.some((row) => row.some((v) => v === 0))) return false;
       return !Sudoku.conflicts(grid).some((row) => row.some(Boolean));
     },
+
+    /** True when (r1, c1) and (r2, c2) share a row, column or box (a cell is its own peer). */
+    isPeer(n, r1, c1, r2, c2) {
+      const [br, bc] = BOX[n];
+      return r1 === r2 || c1 === c2 ||
+        (Math.floor(r1 / br) === Math.floor(r2 / br) && Math.floor(c1 / bc) === Math.floor(c2 / bc));
+    },
+
+    /** Pencil notes: notes[r][c] is a sorted array of candidate numbers. */
+    emptyNotes(n) {
+      return Array.from({ length: n }, () => Array.from({ length: n }, () => []));
+    },
+
+    /** New notes with v added to or removed from cell (r, c). */
+    toggleNote(notes, r, c, v) {
+      const out = Sudoku.clone(notes);
+      const cell = notes[r][c];
+      out[r][c] = cell.includes(v) ? cell.filter((x) => x !== v) : [...cell, v].sort((a, b) => a - b);
+      return out;
+    },
+
+    /**
+     * Puts v (0 = clear) at (r, c). Returns a new grid and new notes: the cell's
+     * own notes are cleared and v is removed from the notes of its peers.
+     */
+    placeValue(grid, notes, r, c, v) {
+      const n = grid.length;
+      const newGrid = Sudoku.clone(grid);
+      newGrid[r][c] = v;
+      const newNotes = notes.map((row, i) => row.map((cell, j) => {
+        if (i === r && j === c) return [];
+        if (v && Sudoku.isPeer(n, r, c, i, j)) return cell.filter((x) => x !== v);
+        return cell;
+      }));
+      return { grid: newGrid, notes: newNotes };
+    },
+
+    /** counts[v] is how often v appears on the board. */
+    countValues(grid) {
+      const counts = Array(grid.length + 1).fill(0);
+      for (const v of grid.flat()) counts[v]++;
+      return counts;
+    },
+
+    /** Milliseconds as m:ss. */
+    formatTime(ms) {
+      const s = Math.floor(ms / 1000);
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    },
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -171,19 +220,81 @@
     newGame: document.getElementById('new-game'),
     pad: document.getElementById('pad'),
     status: document.getElementById('status'),
+    timer: document.getElementById('timer'),
+    best: document.getElementById('best'),
+    notes: document.getElementById('notes'),
+    undo: document.getElementById('undo'),
   };
 
   let n = 9;
   let given = null;    // given[r][c] is true for clue cells
   let grid = null;     // current values, 0 = empty
+  let notes = null;    // notes[r][c] is an array of pencil marks
+  let history = [];    // earlier { grid, notes } states, for undo
   let selected = null; // [r, c] or null
   let cellEls = null;  // cellEls[r][c] is the DOM element for that cell
+  let padEls = null;   // padEls[v - 1] is the pad button for v
+  let notesMode = false;
+  let solved = false;
+  let startTime = 0;
+  let timerId = null;
 
-  function setValue(v) {
-    if (!selected) return;
+  const bestKey = () => `sudoku-best-${n}-${els.difficulty.value}`;
+
+  function loadBest() {
+    try {
+      const v = Number(localStorage.getItem(bestKey()));
+      return v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveBest(ms) {
+    try {
+      localStorage.setItem(bestKey(), String(ms));
+    } catch {
+      // Storage unavailable (e.g. private mode): the best time just isn't kept.
+    }
+  }
+
+  function showBest() {
+    const best = loadBest();
+    els.best.textContent = best ? `Best ${Sudoku.formatTime(best)}` : '';
+  }
+
+  function tick() {
+    els.timer.textContent = Sudoku.formatTime(Date.now() - startTime);
+  }
+
+  function commit(next) {
+    history.push({ grid, notes });
+    grid = next.grid;
+    notes = next.notes;
+    render();
+  }
+
+  function enter(v) {
+    if (!selected || solved) return;
     const [r, c] = selected;
     if (given[r][c]) return;
-    grid[r][c] = v;
+    if (notesMode && v) {
+      if (grid[r][c]) return; // notes only go into empty cells
+      commit({ grid, notes: Sudoku.toggleNote(notes, r, c, v) });
+    } else {
+      if (grid[r][c] === v && notes[r][c].length === 0) return; // nothing would change
+      commit(Sudoku.placeValue(grid, notes, r, c, v));
+    }
+  }
+
+  function undo() {
+    if (!history.length || solved) return;
+    ({ grid, notes } = history.pop());
+    render();
+  }
+
+  function toggleNotesMode() {
+    notesMode = !notesMode;
     render();
   }
 
@@ -208,6 +319,9 @@
     const [br, bc] = Sudoku.BOX[n];
     els.board.innerHTML = '';
     els.board.style.setProperty('--n', n);
+    // Notes use a mini grid shaped like a box: 3x3 for 9, 2x3 for 6, 2x2 for 4.
+    els.board.style.setProperty('--note-rows', br);
+    els.board.style.setProperty('--note-cols', bc);
     cellEls = [];
     for (let r = 0; r < n; r++) {
       cellEls.push([]);
@@ -215,51 +329,104 @@
         const el = document.createElement('button');
         el.type = 'button';
         el.className = 'cell';
-        if ((c + 1) % bc === 0 && c + 1 < n) el.classList.add('box-right');
-        if ((r + 1) % br === 0 && r + 1 < n) el.classList.add('box-bottom');
         el.addEventListener('click', () => select(r, c));
         els.board.appendChild(el);
         cellEls[r].push(el);
       }
     }
+    // Thick lines along the box boundaries, drawn over the thin cell grid.
+    for (let k = 1; k * bc < n; k++) {
+      const line = document.createElement('div');
+      line.className = 'box-line vertical';
+      line.style.left = `${(k * bc / n) * 100}%`;
+      els.board.appendChild(line);
+    }
+    for (let k = 1; k * br < n; k++) {
+      const line = document.createElement('div');
+      line.className = 'box-line horizontal';
+      line.style.top = `${(k * br / n) * 100}%`;
+      els.board.appendChild(line);
+    }
   }
 
   function buildPad() {
     els.pad.innerHTML = '';
+    padEls = [];
     for (let v = 1; v <= n; v++) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'pad-btn';
       b.textContent = v;
-      b.addEventListener('click', () => setValue(v));
+      b.addEventListener('click', () => enter(v));
       els.pad.appendChild(b);
+      padEls.push(b);
     }
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.className = 'pad-btn pad-clear';
     clear.textContent = '×';
     clear.title = 'Clear cell';
-    clear.addEventListener('click', () => setValue(0));
+    clear.addEventListener('click', () => enter(0));
     els.pad.appendChild(clear);
+  }
+
+  function renderCell(el, v, cellNotes) {
+    if (v || !cellNotes.length) {
+      el.textContent = v || '';
+      return;
+    }
+    const box = document.createElement('span');
+    box.className = 'notes';
+    for (let k = 1; k <= n; k++) {
+      const s = document.createElement('span');
+      s.textContent = cellNotes.includes(k) ? k : '';
+      box.appendChild(s);
+    }
+    el.replaceChildren(box);
   }
 
   function render() {
     const bad = Sudoku.conflicts(grid);
+    const [sr, sc] = selected || [-1, -1];
+    const selValue = selected ? grid[sr][sc] : 0;
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
         const el = cellEls[r][c];
         const v = grid[r][c];
-        el.textContent = v || '';
+        renderCell(el, v, notes[r][c]);
         el.classList.toggle('given', given[r][c]);
         el.classList.toggle('conflict', bad[r][c]);
-        el.classList.toggle('selected', !!selected && selected[0] === r && selected[1] === c);
+        el.classList.toggle('selected', !!selected && sr === r && sc === c);
+        // Light highlight for the selected cell's row, column and box, and for matching numbers.
+        el.classList.toggle('peer', !!selected && Sudoku.isPeer(n, r, c, sr, sc));
+        el.classList.toggle('same', !!selValue && v === selValue);
       }
     }
-    if (Sudoku.isSolved(grid)) {
-      els.status.textContent = 'Solved!';
-    } else {
-      els.status.textContent = '';
+
+    const counts = Sudoku.countValues(grid);
+    padEls.forEach((b, i) => b.classList.toggle('done', counts[i + 1] >= n));
+    els.pad.classList.toggle('notes-mode', notesMode);
+    els.notes.classList.toggle('active', notesMode);
+    els.notes.setAttribute('aria-pressed', notesMode);
+    els.undo.disabled = !history.length || solved;
+
+    if (!solved && Sudoku.isSolved(grid)) finish();
+  }
+
+  function finish() {
+    solved = true;
+    clearInterval(timerId);
+    const time = Date.now() - startTime;
+    els.timer.textContent = Sudoku.formatTime(time);
+    els.undo.disabled = true;
+    const best = loadBest();
+    let msg = `Solved in ${Sudoku.formatTime(time)}!`;
+    if (!best || time < best) {
+      saveBest(time);
+      showBest();
+      msg += ' New best time!';
     }
+    els.status.textContent = msg;
   }
 
   function newGame() {
@@ -267,28 +434,49 @@
     const { puzzle } = Sudoku.makePuzzle(n, els.difficulty.value);
     given = puzzle.map((row) => row.map((v) => v !== 0));
     grid = Sudoku.clone(puzzle);
+    notes = Sudoku.emptyNotes(n);
+    history = [];
     selected = null;
+    solved = false;
+    els.status.textContent = '';
+    clearInterval(timerId);
+    startTime = Date.now();
+    tick();
+    timerId = setInterval(tick, 1000);
+    showBest();
     buildBoard();
     buildPad();
     render();
   }
 
   document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undo();
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    const key = e.key.toLowerCase();
     if (arrows[e.key]) {
       e.preventDefault();
       moveSelection(...arrows[e.key]);
     } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) {
-      setValue(Number(e.key));
+      enter(Number(e.key));
     } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
-      setValue(0);
+      enter(0);
+    } else if (key === 'n') {
+      toggleNotesMode();
+    } else if (key === 'u') {
+      undo();
     }
   });
 
   els.newGame.addEventListener('click', newGame);
   els.size.addEventListener('change', newGame);
   els.difficulty.addEventListener('change', newGame);
+  els.notes.addEventListener('click', toggleNotesMode);
+  els.undo.addEventListener('click', undo);
 
   newGame();
 })();

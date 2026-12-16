@@ -104,11 +104,12 @@
     newGame: document.getElementById('new-game'),
     palette: document.getElementById('palette'),
     moves: document.getElementById('moves'),
-    status: document.getElementById('status'),
+    movesText: document.getElementById('moves-text'),
   };
 
   let state = null;
   let cellEls = null;
+  let resultEl = null;
 
   function buildBoard() {
     const n = state.grid.length;
@@ -124,6 +125,30 @@
         cellEls[r].push(el);
       }
     }
+    resultEl = document.createElement('div');
+    resultEl.className = 'result-card';
+    resultEl.setAttribute('role', 'status');
+    resultEl.hidden = true;
+    els.board.appendChild(resultEl);
+  }
+
+  function showResult() {
+    const won = state.status === 'won';
+    resultEl.innerHTML = '';
+    const h = document.createElement('h2');
+    h.textContent = won ? 'Flooded!' : 'Out of moves';
+    const p = document.createElement('p');
+    p.textContent = won
+      ? (state.movesLeft ? `${state.movesLeft} move${state.movesLeft === 1 ? '' : 's'} to spare` : 'With the very last move!')
+      : 'So close. Try another board.';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = won ? 'Play again' : 'Try again';
+    btn.addEventListener('click', newGame);
+    resultEl.append(h, p, btn);
+    // Let the last wave finish before the card appears.
+    setTimeout(() => { resultEl.hidden = false; btn.focus(); }, won ? 650 : 400);
   }
 
   function buildPalette() {
@@ -140,26 +165,57 @@
     }
   }
 
-  function render() {
+  /** Show the board. `wave` maps cells that just changed to their delay, for the flood animation. */
+  function render(wave = null) {
     const n = state.grid.length;
+    // The region that the next move recolours: outlined so the board is easy to read.
+    const region = new Set(FloodIt.region(state.grid, 0, 0).map(([r, c]) => r * n + c));
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
-        cellEls[r][c].style.background = FloodIt.PALETTE[state.grid[r][c]];
+        const el = cellEls[r][c];
+        // Set the delay first: the colour change itself waits for the wave (see the CSS transition).
+        const delay = wave && wave.get(r * n + c);
+        if (delay != null) {
+          el.classList.remove('flood');
+          void el.offsetWidth; // restart the animation
+          el.style.setProperty('--delay', `${delay}ms`);
+          el.classList.add('flood');
+        }
+        el.style.background = FloodIt.PALETTE[state.grid[r][c]];
+        // Outline the region as one shape: draw only the edges that face cells outside it.
+        const inRegion = state.status === 'playing' && region.has(r * n + c);
+        const out = (rr, cc) => rr < 0 || cc < 0 || rr >= n || cc >= n || !region.has(rr * n + cc);
+        el.classList.toggle('region', inRegion);
+        el.classList.toggle('edge-t', inRegion && out(r - 1, c));
+        el.classList.toggle('edge-b', inRegion && out(r + 1, c));
+        el.classList.toggle('edge-l', inRegion && out(r, c - 1));
+        el.classList.toggle('edge-r', inRegion && out(r, c + 1));
       }
     }
-    els.moves.textContent = `${state.movesLeft} of ${state.maxMoves} moves left`;
-    if (state.status === 'won') els.status.textContent = 'Flooded! You win.';
-    else if (state.status === 'lost') els.status.textContent = 'Out of moves.';
-    else els.status.textContent = '';
+    els.moves.style.setProperty('--left', state.movesLeft / state.maxMoves);
+    els.moves.classList.toggle('low', state.movesLeft <= 3);
+    els.movesText.textContent = `${state.movesLeft} of ${state.maxMoves} moves left`;
+    if (state.status === 'playing') resultEl.hidden = true;
     els.palette.querySelectorAll('.swatch').forEach((b, i) => {
-      b.disabled = state.status !== 'playing';
+      // Picking the corner's own colour would waste a move.
+      b.disabled = state.status !== 'playing' || state.grid[0][0] === i;
       b.classList.toggle('current', state.grid[0][0] === i);
     });
   }
 
   function play(colour) {
+    if (state.status !== 'playing' || state.grid[0][0] === colour) return;
+    const n = state.grid.length;
+    const before = new Set(FloodIt.region(state.grid, 0, 0).map(([r, c]) => r * n + c));
     state = FloodIt.play(state, colour);
-    render();
+    // The new region floods outward from the corner: delay each cell by its distance.
+    const wave = new Map();
+    for (const [r, c] of FloodIt.region(state.grid, 0, 0)) {
+      const k = r * n + c;
+      wave.set(k, Math.min((r + c) * 22, 700) + (before.has(k) ? 0 : 40));
+    }
+    render(wave);
+    if (state.status !== 'playing') showResult();
   }
 
   function newGame() {

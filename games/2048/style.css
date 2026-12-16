@@ -64,6 +64,29 @@ body {
   opacity: 0.85;
 }
 
+.score-box { position: relative; }
+
+.score-float {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 18px;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-strong);
+  pointer-events: none;
+  animation: score-float 0.7s ease-out forwards;
+}
+
+@keyframes score-float {
+  from { transform: translateY(0); opacity: 1; }
+  to   { transform: translateY(-36px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-float { display: none; }
+}
+
 .score-box .value {
   display: block;
   font-size: 24px;

@@ -1,198 +1,240 @@
-* { box-sizing: border-box; }
+/* Sokoban board, worker and crates. Layout and controls come from shared/base.css. */
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  display: flex;
-  justify-content: center;
-  padding: 24px 12px;
-}
-
-.container {
-  width: 100%;
-  max-width: 520px;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.logo {
-  margin: 0;
-  font-size: 44px;
-  font-weight: 800;
-  line-height: 1;
-  color: var(--text-strong);
-}
-
-.controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.controls select {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  font-size: 16px;
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.btn {
-  font: inherit;
-  font-weight: 700;
-  background: var(--accent);
-  color: var(--on-accent);
-  border: none;
-  border-radius: var(--radius);
-  padding: 10px 16px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.btn:hover:not(:disabled) { background: var(--accent-hover); }
-.btn:disabled { opacity: 0.4; cursor: default; }
-
-.btn:focus-visible,
-select:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
+.container { max-width: 560px; }
 
 .info {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 8px;
 }
 
 .title {
+  font-size: 1.2rem;
   font-weight: 800;
-  font-size: 18px;
   color: var(--text-strong);
 }
 
 .moves {
   font-weight: 700;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
+
+.controls select { flex: 1; min-width: 0; }
 
 /* ---------- board ---------- */
 
 .board {
   --cols: 7;
   --rows: 7;
-  /* Largest cell size that fits both the width and a reasonable height. */
-  --cell: min(calc((100vw - 56px) / var(--cols)), calc(440px / var(--cols)));
+  /* The largest square cell that fits the screen. */
+  --cell: min(calc((100vw - 40px) / var(--cols)), calc(500px / var(--cols)), 64px);
+  position: relative;
   display: grid;
   grid-template-columns: repeat(var(--cols), var(--cell));
   grid-template-rows: repeat(var(--rows), var(--cell));
   justify-content: center;
-  padding: 0;
   margin: 0 auto;
+  border-radius: 10px;
+  touch-action: none;        /* swipes move the worker instead of scrolling */
+  user-select: none;
+  cursor: pointer;
 }
 
+/* Floor, wall and target tiles. Crates and the worker are drawn over them. */
 .cell {
   position: relative;
   width: var(--cell);
   height: var(--cell);
 }
 
-.cell.wall {
-  background: var(--text-strong);
-  opacity: 0.85;
+.board {
+  --brick: #a5694b;
+  --mortar: rgb(60 30 15 / 0.45);
+  --floor: color-mix(in srgb, var(--surface) 88%, var(--accent));
 }
 
+:root[data-theme="dark"] .board {
+  --brick: #7e5038;
+  --floor: color-mix(in srgb, var(--surface) 80%, var(--accent));
+}
+
+/* Floor tiles with a faint bevel. */
 .cell.floor {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  box-sizing: border-box;
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 0.12), transparent 55%),
+    var(--floor);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--floor) 85%, #000);
 }
 
-/* Target: a small dot in the middle of the floor. */
+.cell.void { background: none; }
+
+/* Bricks: two rows per cell, the joints of the lower row offset by half a brick. */
+.cell.wall {
+  background-color: var(--brick);
+  background-image:
+    linear-gradient(var(--mortar) 0 2px, transparent 2px),
+    linear-gradient(90deg, transparent calc(50% - 1px), var(--mortar) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(90deg, var(--mortar) 0 2px, transparent 2px),
+    linear-gradient(180deg, rgb(255 255 255 / 0.14), transparent 40%, rgb(0 0 0 / 0.12));
+  background-size: 100% 50%, 100% 50%, 100% 50%, 100% 100%;
+  background-position: 0 0, 0 0, 0 100%, 0 0;
+  background-repeat: repeat-y, no-repeat, no-repeat, no-repeat;
+}
+
+/* A target: a ring marking where a crate should go. */
 .cell.target::after {
   content: "";
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 28%;
-  height: 28%;
+  width: 36%;
+  height: 36%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 3px solid var(--accent);
+  border: 3px dashed var(--accent);
   box-sizing: border-box;
+  opacity: 0.9;
 }
 
-/* Box: a crate-like square. */
-.cell.box::before {
+/* Worker and crates sit on the grid and slide between cells. */
+.sprite,
+.crate {
+  position: absolute;
+  width: var(--cell);
+  height: var(--cell);
+  top: calc(var(--r) * var(--cell));
+  left: calc(var(--c) * var(--cell));
+  transition: top 0.16s ease-out, left 0.16s ease-out;
+  pointer-events: none;
+}
+
+/* ---------- crates ---------- */
+
+.crate { z-index: 2; }
+
+.crate::before {
   content: "";
   position: absolute;
-  inset: 12%;
+  inset: 10%;
   border-radius: 4px;
-  background: #c9893f;
-  border: 2px solid #8b5a22;
-  box-sizing: border-box;
-  z-index: 1;
+  border: 2px solid #6e4319;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.14) 0 2px, transparent 2px calc(100% - 2px), rgb(0 0 0 / 0.14) calc(100% - 2px)),
+    repeating-linear-gradient(180deg, transparent 0 calc(25% - 1px), rgb(0 0 0 / 0.16) calc(25% - 1px) 25%),
+    linear-gradient(160deg, #d9a25f, #b97c3c);
+  box-shadow: inset 0 0 0 2px rgb(255 230 180 / 0.35), 0 3px 4px rgb(0 0 0 / 0.25);
+  transition: background 0.3s ease, border-color 0.3s ease;
 }
 
-.cell.box.on-target::before {
-  background: #7fb069;
-  border-color: #3f6b2a;
+.crate.on::before {
+  border-color: #2f5c22;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.12) 0 2px, transparent 2px calc(100% - 2px), rgb(0 0 0 / 0.12) calc(100% - 2px)),
+    repeating-linear-gradient(180deg, transparent 0 calc(25% - 1px), rgb(0 0 0 / 0.14) calc(25% - 1px) 25%),
+    linear-gradient(160deg, #9fd488, #5fa24a);
+  box-shadow: inset 0 0 0 2px rgb(230 255 210 / 0.4), 0 0 10px rgb(120 220 100 / 0.55);
 }
 
-/* Player: a round figure. */
-.cell.player::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 52%;
-  height: 52%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: var(--info);
-  border: 2px solid var(--text-strong);
-  box-sizing: border-box;
-  z-index: 2;
+/* ---------- worker ---------- */
+
+.sprite { z-index: 3; padding: calc(var(--cell) * 0.04); }
+
+.sprite svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
+
+/* Flip with `scale`, not `transform`, so the walk animation can use `transform`. */
+.sprite[data-facing="left"] svg { scale: -1 1; }
+
+.sprite .torso { fill: #2f6fdb; stroke: #173b75; stroke-width: 1.2; }
+.sprite .head  { fill: #f2c29b; stroke: #7a4d1d; stroke-width: 1.2; }
+.sprite .hair  { fill: #4a2c17; }
+.sprite .eye   { fill: #222; }
+.sprite .leg,
+.sprite .arm {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 4.2;
+}
+.sprite .leg  { stroke: #2b2b33; transform-box: view-box; transform-origin: 20px 27px; }
+.sprite .arm  { stroke: #2f6fdb; transform-box: view-box; transform-origin: 20px 20px; }
+
+/* Walking: legs stride and arms swing. */
+.sprite.walking .leg-l { animation: stride-a 0.22s ease-in-out; }
+.sprite.walking .leg-r { animation: stride-b 0.22s ease-in-out; }
+.sprite.walking .arm-l { animation: swing-a 0.22s ease-in-out; }
+.sprite.walking .arm-r { animation: swing-b 0.22s ease-in-out; }
+.sprite.walking svg { animation: bob 0.22s ease-out; }
+
+/* Pushing: lean into the crate, arms out in front. */
+.sprite.pushing svg { animation: lean 0.22s ease-out; }
+.sprite.pushing .leg-l { animation: stride-a 0.22s ease-in-out; }
+.sprite.pushing .leg-r { animation: stride-b 0.22s ease-in-out; }
+.sprite.pushing .arm { animation: push-arms 0.22s ease-out; }
+
+/* Solved: the worker hops. */
+.board.won .sprite svg { animation: hop 0.7s ease-in-out infinite; }
+
+@keyframes stride-a {
+  0%   { transform: rotate(0deg); }
+  50%  { transform: rotate(-22deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes stride-b {
+  0%   { transform: rotate(0deg); }
+  50%  { transform: rotate(22deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes swing-a {
+  0%   { transform: rotate(0deg); }
+  50%  { transform: rotate(18deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes swing-b {
+  0%   { transform: rotate(0deg); }
+  50%  { transform: rotate(-18deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes push-arms {
+  0%   { transform: rotate(0deg); }
+  60%  { transform: rotate(-35deg); }
+  100% { transform: rotate(-35deg); }
+}
+
+@keyframes bob {
+  0%   { transform: translateY(0); }
+  50%  { transform: translateY(-2px); }
+  100% { transform: translateY(0); }
+}
+
+@keyframes lean {
+  0%   { transform: translateX(0); }
+  50%  { transform: translateX(3px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes hop {
+  0%, 100% { transform: translateY(0); }
+  40%      { transform: translateY(-8px); }
+  60%      { transform: translateY(-2px); }
+}
+
+/* ---------- actions ---------- */
 
 .actions {
   display: flex;
   gap: 8px;
   justify-content: center;
-  margin-top: 14px;
 }
 
-.status {
-  min-height: 1.6em;
-  margin: 10px 0 0;
-  font-size: 20px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.help {
-  margin: 12px 0 0;
-  font-size: 14px;
-  text-align: center;
-}
-
-kbd {
-  font-family: inherit;
-  font-size: 12px;
-  background: var(--surface);
-  border-radius: 3px;
-  padding: 1px 6px;
-  border: 1px solid var(--line);
+@media (prefers-reduced-motion: reduce) {
+  .sprite, .crate { transition: none; }
+  .sprite svg, .sprite .leg, .sprite .arm { animation: none !important; }
 }

@@ -193,7 +193,9 @@
 
   // ---------------------------------------------------------------- UI
 
-  const PROGRESS_KEY = 'sokoban-level';
+  const LEVEL_KEY = 'sokoban-level';
+  const BEST_KEY = 'sokoban-best';   // { levelId: fewest moves }
+  const WALK_STEP = 110;             // ms per step when walking to a tapped cell
   const KEY_TO_DIR = {
     ArrowUp: 'up', w: 'up', W: 'up',
     ArrowDown: 'down', s: 'down', S: 'down',
@@ -206,7 +208,6 @@
     level: document.getElementById('level'),
     title: document.getElementById('title'),
     moves: document.getElementById('moves'),
-    status: document.getElementById('status'),
     prev: document.getElementById('prev'),
     next: document.getElementById('next'),
     undo: document.getElementById('undo'),
@@ -218,11 +219,33 @@
   let level = null;     // parsed static layout
   let state = null;     // { player, boxes }
   let history = [];     // earlier states, for undo
-  let cellEls = null;
+  let crateEls = [];
+  let spriteEl = null;
+  let resultEl = null;
+  let walkQueue = [];   // steps left of a walk to a tapped cell
+  let walkTimer = null;
+
+  // A level is identified by its layout, so best scores survive renaming or reordering.
+  const levelId = (lvl) => lvl.lines.join('/');
+
+  function loadBests() {
+    try { return JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch (_) { return {}; }
+  }
+
+  function saveBest(moves) {
+    const bests = loadBests();
+    const id = levelId(levels[index]);
+    const old = bests[id];
+    if (old != null && old <= moves) return false;
+    bests[id] = moves;
+    try { localStorage.setItem(BEST_KEY, JSON.stringify(bests)); } catch (_) { /* not saved */ }
+    return true;
+  }
 
   function loadIndex(i) {
+    stopWalk();
     index = Math.max(0, Math.min(levels.length - 1, i));
-    try { localStorage.setItem(PROGRESS_KEY, String(index)); } catch (_) { /* not saved */ }
+    try { localStorage.setItem(LEVEL_KEY, String(index)); } catch (_) { /* not saved */ }
     level = Sokoban.parse(levels[index].lines);
     state = { player: level.player, boxes: level.boxes };
     history = [];
@@ -230,38 +253,125 @@
     render();
   }
 
+  // A little worker: head, torso, arms and legs. The limbs are animated by CSS.
+  const SPRITE_SVG = `
+    <svg viewBox="0 0 40 40" aria-hidden="true">
+      <path class="leg leg-l" d="M20 27 L15 37" />
+      <path class="leg leg-r" d="M20 27 L25 37" />
+      <path class="torso" d="M13.5 19 Q20 15.5 26.5 19 L26.5 30 Q20 33 13.5 30 Z" />
+      <path class="arm arm-l" d="M14 20 L8.5 27" />
+      <path class="arm arm-r" d="M26 20 L31.5 27" />
+      <circle class="head" cx="20" cy="11" r="6.5" />
+      <path class="hair" d="M13.5 10.5 Q14 3.5 20 4.5 Q26.5 4 26.5 10.5 Q23 6.5 13.5 10.5 Z" />
+      <circle class="eye" cx="22.5" cy="11" r="1" />
+    </svg>`;
+
+  /** Position an element on the board grid, using its --r and --c. */
+  function place(el, r, c) {
+    el.style.setProperty('--r', r);
+    el.style.setProperty('--c', c);
+  }
+
+  function restartAnimation(el, cls) {
+    el.classList.remove('walking', 'pushing');
+    void el.offsetWidth; // restart the CSS animation
+    el.classList.add(cls);
+  }
+
   function build() {
     els.board.innerHTML = '';
     els.board.style.setProperty('--cols', level.w);
     els.board.style.setProperty('--rows', level.h);
-    cellEls = [];
+    // Floor the player can never reach (outside the room) is drawn as empty space.
+    const inside = new Set(Sokoban.reachable(level, level.player, []).map(({ cell }) => cell.join(',')));
     for (let r = 0; r < level.h; r++) {
       for (let c = 0; c < level.w; c++) {
         const el = document.createElement('div');
         el.className = 'cell';
-        if (level.wall[r][c]) el.classList.add('wall');
-        else el.classList.add('floor');
-        if (level.target[r][c]) el.classList.add('target');
+        el.dataset.r = r;
+        el.dataset.c = c;
+        if (level.wall[r][c]) {
+          // A wall touching no room floor (not even diagonally) is left out, so the room has a shape.
+          let touches = false;
+          for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+            if (inside.has(`${r + dr},${c + dc}`)) touches = true;
+          }
+          el.classList.add(touches ? 'wall' : 'void');
+        } else if (inside.has(`${r},${c}`)) {
+          el.classList.add('floor');
+          if (level.target[r][c]) el.classList.add('target');
+        } else {
+          el.classList.add('void');
+        }
         els.board.appendChild(el);
-        cellEls.push(el);
       }
     }
+    // Crates and the worker are placed before they are shown, so they don't slide in from the corner.
+    crateEls = state.boxes.map(([r, c]) => {
+      const el = document.createElement('div');
+      el.className = 'crate';
+      place(el, r, c);
+      els.board.appendChild(el);
+      return el;
+    });
+    spriteEl = document.createElement('div');
+    spriteEl.className = 'sprite';
+    spriteEl.dataset.facing = 'right';
+    spriteEl.innerHTML = SPRITE_SVG;
+    place(spriteEl, state.player[0], state.player[1]);
+    els.board.appendChild(spriteEl);
+
+    resultEl = document.createElement('div');
+    resultEl.className = 'result-card';
+    resultEl.setAttribute('role', 'status');
+    resultEl.hidden = true;
+    els.board.appendChild(resultEl);
   }
 
-  function render() {
+  function showResult() {
+    const moves = history.length;
+    const par = levels[index].par;
+    const newBest = saveBest(moves);
+    const last = index === levels.length - 1;
+    resultEl.innerHTML = '';
+    const h = document.createElement('h2');
+    h.textContent = moves <= par ? '★ Perfect!' : 'Solved!';
+    const p = document.createElement('p');
+    p.textContent = `${moves} moves · par ${par}${newBest ? ' · new best' : ''}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = last ? 'Play again' : 'Next level →';
+    btn.addEventListener('click', () => loadIndex(last ? index : index + 1));
+    resultEl.append(h, p, btn);
+    // Let the last crate settle before the card covers the board.
+    setTimeout(() => {
+      if (!Sokoban.isWon(level, state.boxes)) return;
+      resultEl.hidden = false;
+      btn.focus();
+    }, 450);
+    populateLevels();
+  }
+
+  /** Show the current state. `anim` describes the last move, for the walk or push animation. */
+  function render(anim = null) {
     const { player, boxes } = state;
-    for (let r = 0; r < level.h; r++) {
-      for (let c = 0; c < level.w; c++) {
-        const el = cellEls[r * level.w + c];
-        el.classList.toggle('box', Sokoban.boxAt(boxes, r, c) >= 0);
-        el.classList.toggle('on-target', Sokoban.boxAt(boxes, r, c) >= 0 && level.target[r][c]);
-        el.classList.toggle('player', player[0] === r && player[1] === c);
-      }
+    place(spriteEl, player[0], player[1]);
+    boxes.forEach(([r, c], i) => {
+      place(crateEls[i], r, c);
+      crateEls[i].classList.toggle('on', level.target[r][c]);
+    });
+    if (anim) {
+      if (anim.dir === 'left' || anim.dir === 'right') spriteEl.dataset.facing = anim.dir;
+      restartAnimation(spriteEl, anim.pushed ? 'pushing' : 'walking');
     }
     const won = Sokoban.isWon(level, boxes);
-    els.title.textContent = `${levels[index].name}`;
-    els.moves.textContent = `${history.length} move${history.length === 1 ? '' : 's'}`;
-    els.status.textContent = won ? 'Solved!' : '';
+    els.board.classList.toggle('won', won);
+    if (!won) resultEl.hidden = true;
+    const done = boxes.filter(([r, c]) => level.target[r][c]).length;
+    els.title.textContent = `${levels[index].name} · ${done}/${boxes.length} crates`;
+    const best = loadBests()[levelId(levels[index])];
+    els.moves.textContent = `${history.length} moves · par ${levels[index].par}` + (best != null ? ` · best ${best}` : '');
     els.undo.disabled = history.length === 0;
     els.prev.disabled = index === 0;
     els.next.disabled = index === levels.length - 1;
@@ -269,42 +379,110 @@
   }
 
   function move(dir) {
-    if (Sokoban.isWon(level, state.boxes)) return;
+    if (Sokoban.isWon(level, state.boxes)) return false;
     const next = Sokoban.step(level, state, dir);
-    if (!next) return;
+    if (!next) return false;
+    const pushed = next.boxes.some((b, i) => b[0] !== state.boxes[i][0] || b[1] !== state.boxes[i][1]);
     history.push(state);
     state = next;
-    render();
+    render({ dir, pushed });
+    if (Sokoban.isWon(level, state.boxes)) showResult();
+    return true;
   }
 
   function undo() {
+    stopWalk();
     if (!history.length) return;
     state = history.pop();
     render();
   }
 
+  function stopWalk() {
+    walkQueue = [];
+    if (walkTimer) clearTimeout(walkTimer);
+    walkTimer = null;
+  }
+
+  function walk() {
+    walkTimer = null;
+    const dir = walkQueue.shift();
+    if (!dir || !move(dir)) return stopWalk();
+    if (walkQueue.length) walkTimer = setTimeout(walk, WALK_STEP);
+  }
+
+  /** Tap a cell: walk there if it can be reached, or push a crate next to the worker. */
+  function tapCell(r, c) {
+    stopWalk();
+    const [pr, pc] = state.player;
+    const box = Sokoban.boxAt(state.boxes, r, c);
+    if (box >= 0) {
+      // A crate next to the worker: push it away from the worker.
+      const dir = Object.keys(Sokoban.DIRS).find((d) => {
+        const [dr, dc] = Sokoban.DIRS[d];
+        return pr + dr === r && pc + dc === c;
+      });
+      if (dir) move(dir);
+      return;
+    }
+    const spot = Sokoban.reachable(level, state.player, state.boxes)
+      .find(({ cell }) => cell[0] === r && cell[1] === c);
+    if (!spot || !spot.path.length) return;
+    walkQueue = spot.path.slice();
+    walk();
+  }
+
   function populateLevels() {
+    const bests = loadBests();
     els.level.innerHTML = '';
     levels.forEach((lvl, i) => {
       const o = document.createElement('option');
       o.value = String(i);
-      o.textContent = lvl.name;
+      o.textContent = (bests[levelId(lvl)] != null ? '✓ ' : ' ') + lvl.name;
       els.level.appendChild(o);
     });
+    els.level.value = String(index);
   }
 
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('select')) return;
     if (KEY_TO_DIR[e.key]) {
       e.preventDefault();
+      stopWalk();
       move(KEY_TO_DIR[e.key]);
-    } else if (e.key === 'u' || e.key === 'U' || e.key === 'Backspace') {
+    } else if (e.key === 'u' || e.key === 'U' || e.key === 'Backspace' || e.key === 'z' || e.key === 'Z') {
       e.preventDefault();
       undo();
     } else if (e.key === 'r' || e.key === 'R') {
       loadIndex(index);
+    } else if ((e.key === 'n' || e.key === 'N') && Sokoban.isWon(level, state.boxes)) {
+      loadIndex(index + 1);
     }
   });
+
+  // Touch and mouse: a swipe moves one step, a tap walks to the tapped cell.
+  let pointerStart = null;
+  els.board.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.result-card')) return;
+    pointerStart = { x: e.clientX, y: e.clientY };
+  });
+  els.board.addEventListener('pointerup', (e) => {
+    if (!pointerStart) return;
+    const dx = e.clientX - pointerStart.x;
+    const dy = e.clientY - pointerStart.y;
+    pointerStart = null;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) > 24) {
+      stopWalk();
+      move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+      return;
+    }
+    // Find the cell under the pointer from the board's geometry (crates and the worker cover cells).
+    const rect = els.board.getBoundingClientRect();
+    const c = Math.floor(((e.clientX - rect.left) / rect.width) * level.w);
+    const r = Math.floor(((e.clientY - rect.top) / rect.height) * level.h);
+    tapCell(r, c);
+  });
+  els.board.addEventListener('pointercancel', () => { pointerStart = null; });
 
   els.prev.addEventListener('click', () => loadIndex(index - 1));
   els.next.addEventListener('click', () => loadIndex(index + 1));
@@ -312,8 +490,8 @@
   els.restart.addEventListener('click', () => loadIndex(index));
   els.level.addEventListener('change', () => loadIndex(Number(els.level.value)));
 
-  populateLevels();
   let saved = 0;
-  try { saved = Number(localStorage.getItem(PROGRESS_KEY)) || 0; } catch (_) { /* default */ }
+  try { saved = Number(localStorage.getItem(LEVEL_KEY)) || 0; } catch (_) { /* default */ }
   loadIndex(saved);
+  populateLevels();
 })();

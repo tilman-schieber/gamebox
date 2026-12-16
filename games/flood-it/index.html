@@ -6,12 +6,16 @@
   <title>Flood-It</title>
   <script src="../shared/theme.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="container">
     <header class="header">
-      <h1 class="logo">Flood-It</h1>
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Flood-It</h1>
+      </div>
       <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
@@ -35,8 +39,10 @@
 
     <div id="board" class="board"></div>
     <div id="palette" class="palette"></div>
-    <p id="moves" class="moves"></p>
-    <p id="status" class="status" aria-live="polite"></p>
+    <div class="moves-bar">
+      <div id="moves" class="meter" role="presentation"><span></span></div>
+      <p id="moves-text" class="moves-text"></p>
+    </div>
     <p class="help">Pick a colour to recolour the region in the top-left corner. Make the whole board one colour before you run out of moves. Keys <kbd>1</kbd>–<kbd>6</kbd> also pick colours.</p>
   </main>
 

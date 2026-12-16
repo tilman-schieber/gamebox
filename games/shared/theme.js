@@ -22,10 +22,18 @@
     return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
 
+  // The button shows the theme it switches to: a sun in dark mode, a moon in light mode.
+  const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/>' +
+    '<path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
+  const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>';
+
   function labels() {
-    const next = root.dataset.theme === 'dark' ? 'Light' : 'Dark';
+    const dark = root.dataset.theme === 'dark';
+    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
     document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
-      btn.textContent = next + ' mode';
+      btn.innerHTML = dark ? SUN : MOON;
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
     });
   }
 
