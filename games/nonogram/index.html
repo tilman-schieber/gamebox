@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nonogram</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Nonogram</h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <label>Size
+        <select id="size">
+          <option value="5">5 × 5</option>
+          <option value="10">10 × 10</option>
+          <option value="15">15 × 15</option>
+        </select>
+      </label>
+      <label>Puzzle
+        <select id="puzzle"></select>
+      </label>
+    </div>
+
+    <div class="game-bar">
+      <span id="timer" class="timer" aria-label="Time">0:00</span>
+      <span id="best" class="best"></span>
+    </div>
+    <div class="board-wrap">
+      <div id="board" class="board"></div>
+    </div>
+    <div class="tools">
+      <button id="undo" class="btn ghost" type="button" title="Undo (Ctrl+Z or U)">Undo</button>
+      <button id="mark" class="btn ghost" type="button" aria-pressed="false" title="Mark empty cells with a cross (M)">× Mark</button>
+      <button id="restart" class="btn ghost" type="button" title="Clear the board">Clear</button>
+    </div>
+    <p id="status" class="status" aria-live="polite"></p>
+    <p class="help">Fill cells so each row and column matches its numbers: runs of filled cells, in order.
+      Click or tap to fill, right-click or use <strong>× Mark</strong> (<kbd>M</kbd>) to mark a cell as empty.
+      Drag to paint a line. <kbd>U</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes; on the board, arrow keys move,
+      <kbd>Space</kbd> fills and <kbd>X</kbd> marks.</p>
+  </main>
+
+  <script src="puzzles.js"></script>
+  <script src="nonogram.js"></script>
+</body>
+</html>

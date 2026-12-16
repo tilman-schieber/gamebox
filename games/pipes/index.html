@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pipes</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Pipes</h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <label>Size
+        <select id="size">
+          <option value="5">5 × 5</option>
+          <option value="7" selected>7 × 7</option>
+          <option value="9">9 × 9</option>
+          <option value="12">12 × 12</option>
+        </select>
+      </label>
+      <label>Edges
+        <select id="mode">
+          <option value="walled">Walled</option>
+          <option value="wrap">Wrap around</option>
+        </select>
+      </label>
+      <button id="lock-mode" class="btn ghost" type="button" aria-pressed="false">Lock mode</button>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <div class="stats">
+      <p class="stat">Moves <strong id="moves">0</strong></p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+    </div>
+    <div id="board" class="board" aria-label="Pipe tiles"></div>
+    <p class="help">Turn the tiles until water from the pump reaches every pipe and no pipe end is left open. Click to turn clockwise; right-click or <kbd>Shift</kbd>+click to turn back. Long-press, Lock mode or <kbd>L</kbd> locks a tile. Arrow keys move, <kbd>Space</kbd> turns. With Wrap around, pipes may run off one edge and in at the other.</p>
+  </main>
+
+  <script src="pipes.js"></script>
+</body>
+</html>

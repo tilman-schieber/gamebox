@@ -1,0 +1,215 @@
+/* Klondike table and cards. Layout and controls come from shared/base.css.
+   The felt and card colours stay the same in both themes, like real cards (as in Hearts). */
+
+.container {
+  max-width: 860px;
+  --felt: #2e6b4f;
+  --felt-dark: #1f4d39;
+}
+
+/* ---------- controls and stats ---------- */
+
+.controls { align-items: center; }
+
+.controls label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.controls .btn { padding: 9px 14px; }
+.btn[hidden] { display: none; }
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.stat {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.stat[hidden] { display: none; }
+
+.stat strong {
+  font-size: 1.05rem;
+  letter-spacing: normal;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- table ---------- */
+
+/* Every card is positioned absolutely inside the table by klondike.js, which sets
+   --cw / --ch (card size) and the table height to fit the window. */
+.table {
+  --cw: 80px;
+  --ch: 112px;
+  position: relative;
+  min-height: 300px;
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgb(255 255 255 / 0.10), transparent 65%),
+    var(--felt);
+  box-shadow:
+    inset 0 0 0 6px var(--felt-dark),
+    inset 0 0 40px rgb(0 0 0 / 0.35),
+    0 10px 28px rgb(0 0 0 / 0.18);
+  color: #f4f1e8;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.table .result-card {
+  z-index: 3000;
+  background: rgb(15 40 29 / 0.72);
+}
+
+.table .result-card h2 { color: #fff8e6; }
+.table .result-card p { color: #f4f1e8; }
+.table .result-card .new-best { color: #f2c94c; }
+
+/* Empty places: an outline on the felt. */
+.slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw);
+  height: var(--ch);
+  border-radius: calc(var(--cw) * 0.11);
+  border: 2px solid rgb(255 255 255 / 0.18);
+  background: rgb(0 0 0 / 0.10);
+  display: grid;
+  place-items: center;
+  color: rgb(255 255 255 / 0.28);
+  font-size: calc(var(--cw) * 0.38);
+  font-weight: 800;
+}
+
+.slot.stock { cursor: pointer; }
+.slot.stock.empty-stock { font-size: calc(var(--cw) * 0.48); }
+.slot.stock.done { cursor: default; color: transparent; }
+.slot.drop { border-color: #f2c94c; background: rgb(242 201 76 / 0.15); }
+
+/* ---------- cards ---------- */
+
+.card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw);
+  height: var(--ch);
+  border-radius: calc(var(--cw) * 0.11);
+  border: 1px solid #c9c1b3;
+  background: linear-gradient(170deg, #ffffff 40%, #f3eee4);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  color: #1d1d1d;
+  font-weight: 800;
+  cursor: default;
+  touch-action: none;
+  will-change: transform;
+  transition: transform 0.22s cubic-bezier(0.25, 0.8, 0.35, 1), box-shadow 0.15s ease;
+}
+
+.card.red { color: #c62f2f; }
+.card.up { cursor: grab; }
+
+/* Rank and suit side by side in the corner: visible where the next card overlaps. */
+.card .corner {
+  position: absolute;
+  top: calc(var(--cw) * 0.05);
+  left: calc(var(--cw) * 0.07);
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.card .rank { font-size: calc(var(--cw) * 0.27); letter-spacing: -0.05em; }
+.card .suit { font-size: calc(var(--cw) * 0.23); }
+
+.card .pip {
+  position: absolute;
+  right: 9%;
+  bottom: 6%;
+  font-size: calc(var(--cw) * 0.56);
+  line-height: 1;
+}
+
+/* Face down: the blue back from Hearts. */
+.card.down {
+  border-color: #1d3b63;
+  background: repeating-linear-gradient(45deg, #34649c 0 5px, #24497a 5px 10px);
+  box-shadow: inset 0 0 0 calc(var(--cw) * 0.05) #f4f1e8, 0 1px 3px rgb(0 0 0 / 0.3);
+}
+
+.card.down > * { visibility: hidden; }
+.card.under { box-shadow: none; }
+.card.down.under { box-shadow: inset 0 0 0 calc(var(--cw) * 0.05) #f4f1e8; }
+.stock-card { cursor: pointer; }
+
+/* A card on its way somewhere stays above the others. */
+.card.dragging {
+  transition: none;
+  cursor: grabbing;
+  box-shadow: 0 12px 24px rgb(0 0 0 / 0.35);
+}
+
+.card.hint { box-shadow: 0 0 0 3px #f2c94c, 0 0 16px rgb(242 201 76 / 0.7); }
+.slot.hint { border-color: #f2c94c; background: rgb(242 201 76 / 0.2); }
+
+.card.nope { animation: nope 0.3s ease; }
+
+@keyframes nope {
+  25% { translate: -4px 0; }
+  75% { translate: 4px 0; }
+}
+
+.card.launched { visibility: hidden; }
+
+/* The finishing animation draws on a canvas over the whole window. */
+.finale {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  width: 100vw;
+  height: 100vh;
+  cursor: pointer;
+  transition: opacity 0.6s ease;
+}
+
+.finale.fade { opacity: 0; pointer-events: none; }
+
+/* ---------- phones ---------- */
+
+@media (max-width: 560px) {
+  .table { border-radius: 14px; }
+  .controls { gap: 8px; }
+  .controls .btn { padding: 8px 11px; font-size: 14px; }
+  select { padding: 7px 30px 7px 10px; font-size: 14px; }
+  .stats { margin-left: 0; width: 100%; }
+  .stat { padding: 4px 10px; }
+  .slot { border-width: 1px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: none; }
+  .card.nope { animation: none; }
+  .finale { transition: none; }
+}
