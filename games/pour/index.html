@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pourtion</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Pour<span class="logo-tail">tion</span></h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="stats">
+      <p class="stat">Level <strong id="level">1</strong></p>
+      <p class="stat">Pours <strong id="moves">0</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+      <p class="stat tight" id="tight" hidden>Tight brew</p>
+    </div>
+
+    <div id="board" class="board" aria-label="Potion vials">
+      <div id="rack" class="rack"></div>
+      <div id="fx" class="fx" aria-hidden="true"></div>
+    </div>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <div class="controls actions">
+      <button id="undo" class="btn ghost" type="button">↶ Undo</button>
+      <button id="restart" class="btn ghost" type="button">↺ Restart</button>
+      <button id="add" class="btn ghost" type="button">+ Vial</button>
+      <button id="hint" class="btn" type="button">Hint</button>
+    </div>
+
+    <p class="help">Tap a vial to lift it, then tap another to pour. Potion only lands on its own colour or in an empty vial, as much as fits. Brew every vial into one colour. Each colour has its own symbol. Keys: <kbd>←</kbd><kbd>→</kbd> pick, <kbd>Space</kbd> lift/pour, <kbd>1</kbd>–<kbd>9</kbd> vial, <kbd>U</kbd> undo, <kbd>R</kbd> restart, <kbd>H</kbd> hint, <kbd>V</kbd> extra vial.</p>
+  </main>
+
+  <script src="pour.js"></script>
+</body>
+</html>

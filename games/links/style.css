@@ -1,0 +1,241 @@
+/* Glowline board, lines and effects. Layout and controls come from shared/base.css. */
+
+.container { max-width: 560px; }
+
+.logo-line {
+  background: linear-gradient(90deg, #ff3b5c, #ffc21a 35%, #1fc46b 65%, #2f80ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.controls { align-items: flex-end; }
+
+.level-pick {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.level-pick select { min-width: 84px; }
+
+.btn.arrow {
+  padding: 8px 12px;
+  font-size: 18px;
+  line-height: 1.1;
+}
+
+/* Pairs, fill, time and best time. */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stat {
+  position: relative;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  overflow: hidden;
+}
+
+.stat[hidden] { display: none; }
+
+.stat strong {
+  font-size: 1.05rem;
+  letter-spacing: normal;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.fill-stat strong { min-width: 3.2em; }
+
+.fill-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: color-mix(in srgb, var(--line) 50%, transparent);
+}
+
+.fill-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #ff3b5c, #ffc21a, #1fc46b, #2f80ff);
+  transition: width 0.25s ease;
+}
+
+/* ---------- board ---------- */
+
+.board-wrap {
+  position: relative;
+  border-radius: 18px;
+}
+
+.board {
+  --board-bg: color-mix(in srgb, var(--text-strong) 9%, var(--surface));
+  --cell: color-mix(in srgb, var(--empty) 22%, var(--surface));
+  --owned-opacity: 0.2;
+  --cursor: var(--text-strong);
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: pointer;
+}
+
+:root[data-theme="dark"] .board {
+  --board-bg: color-mix(in srgb, var(--bg) 70%, #000);
+  --cell: color-mix(in srgb, var(--surface) 75%, var(--bg));
+  --owned-opacity: 0.24;
+  box-shadow: 0 10px 34px rgb(0 0 0 / 0.45);
+}
+
+.board:focus { outline: none; }
+.board:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.board .bg { fill: var(--board-bg); }
+
+.board .cell {
+  fill: var(--cell);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill 0.15s ease, fill-opacity 0.15s ease;
+}
+
+.board .cell.owned { fill-opacity: var(--owned-opacity); }
+
+.board path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.board .glow { stroke-width: 46; opacity: 0.55; }
+:root[data-theme="dark"] .board .glow { opacity: 0.8; }
+.board .body { stroke-width: 34; }
+.board .shine { stroke: rgb(255 255 255 / 0.32); stroke-width: 9; transform: translate(-4px, -5px); }
+.board .pulse {
+  stroke: #fff;
+  stroke-width: 22;
+  stroke-dasharray: 0.25 1.5;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 6px #fff);
+}
+
+.board .dot-ring { fill: none; stroke-width: 6; opacity: 0; transition: opacity 0.2s ease; }
+.board .dot-shine { fill: rgb(255 255 255 / 0.55); }
+.board .dot.linked .dot-ring { opacity: 0.9; }
+.board .dot-inner { transform-box: fill-box; transform-origin: center; }
+
+.board .head {
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.board .cursor {
+  fill: none;
+  stroke: var(--cursor);
+  stroke-width: 6;
+  stroke-dasharray: 18 10;
+  opacity: 0.7;
+  pointer-events: none;
+}
+.board .cursor.drawing { stroke-dasharray: none; opacity: 0.95; }
+
+/* ---------- effects ---------- */
+
+.fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 5;
+}
+
+.spark {
+  position: absolute;
+  border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.pop {
+  position: absolute;
+  font-weight: 800;
+  font-size: 1rem;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.25), 0 0 10px var(--bg);
+  transform: translate(-50%, -110%);
+  -webkit-text-stroke: 0.5px rgb(0 0 0 / 0.25);
+}
+.pop.big { font-size: 1.35rem; }
+
+/* The magnifier that follows a finger on touch screens. */
+.loupe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3), 0 0 0 1px var(--line);
+  background: var(--bg);
+  pointer-events: none;
+}
+.loupe[hidden] { display: none; }
+.loupe svg { display: block; width: 100%; height: 100%; }
+
+/* ---------- win ---------- */
+
+.board.won { animation: board-glow 1.4s ease-out 0.3s both; }
+
+@keyframes board-glow {
+  0% { box-shadow: 0 10px 30px rgb(0 0 0 / 0.12); }
+  40% { box-shadow: 0 0 0 4px rgb(255 255 255 / 0.5), 0 0 50px 8px rgb(255 194 26 / 0.55); }
+  100% { box-shadow: 0 10px 30px rgb(0 0 0 / 0.12); }
+}
+
+.result-card { border-radius: 18px; }
+.result-card .result-best { color: var(--text-muted); }
+.result-card h2 {
+  background: linear-gradient(90deg, #ff3b5c, #ffc21a 35%, #1fc46b 65%, #2f80ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 2.3rem;
+}
+.result-actions { display: flex; gap: 10px; margin-top: 4px; }
+
+.status { min-height: 1.4em; font-size: 1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .board .cell, .fill-bar span, .board .dot-ring { transition: none; }
+  .board.won { animation: none; }
+}
+
+@media (max-width: 520px) {
+  .controls { gap: 8px; }
+  .controls .btn { padding: 9px 12px; }
+  .controls select { padding-right: 28px; background-position: right 9px center; }
+  .level-pick select { min-width: 70px; }
+  .stats { gap: 5px; flex-wrap: nowrap; }
+  .stat { padding: 5px 7px; gap: 5px; font-size: 10px; letter-spacing: 0.04em; }
+  .stat strong { font-size: 0.95rem; }
+  .fill-stat strong { min-width: 2.7em; }
+}

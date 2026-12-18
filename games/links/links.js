@@ -1,0 +1,1036 @@
+/* Glowline — rules, puzzle generator, solver and browser UI.
+ *
+ * A square grid holds pairs of coloured dots. Draw a line from each dot to its
+ * partner through orthogonally adjacent cells. Lines never cross, and a level is
+ * solved when every pair is joined and every cell is filled. Cells are numbered
+ * row by row, i = r * n + c. A pair k owns the endpoints pairs[k] = [a, b]; the
+ * player's line for it is paths[k], a list of cells starting at one of its dots.
+ */
+(function () {
+  'use strict';
+
+  const SIZES = [5, 6, 7, 8, 9];
+  const LEVELS = 60;
+  // How many pairs a board of each size gets, as [min, max].
+  const PAIRS = { 5: [4, 5], 6: [5, 6], 7: [7, 8], 8: [8, 9], 9: [10, 11] };
+
+  const Links = {
+    SIZES, LEVELS, PAIRS,
+
+    /** Small seeded generator (mulberry32): the same seed always gives the same level. */
+    rng(seed) {
+      let s = seed >>> 0;
+      return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = s;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    },
+
+    levelSeed(n, level) {
+      return (Math.imul(n, 0x9e3779b1) ^ Math.imul(level + 1, 0x85ebca6b) ^ 0x1234567) >>> 0;
+    },
+
+    neighbors(n, i) {
+      const r = Math.floor(i / n);
+      const c = i % n;
+      const out = [];
+      if (r > 0) out.push(i - n);
+      if (c < n - 1) out.push(i + 1);
+      if (r < n - 1) out.push(i + n);
+      if (c > 0) out.push(i - 1);
+      return out;
+    },
+
+    adjacent(n, a, b) {
+      const dr = Math.abs(Math.floor(a / n) - Math.floor(b / n));
+      const dc = Math.abs((a % n) - (b % n));
+      return dr + dc === 1;
+    },
+
+    /** Does a line touch itself (two non-consecutive cells side by side)? */
+    selfTouching(n, line) {
+      const at = new Map(line.map((c, i) => [c, i]));
+      for (let i = 0; i < line.length; i++) {
+        for (const nb of Links.neighbors(n, line[i])) {
+          const j = at.get(nb);
+          if (j !== undefined && Math.abs(j - i) > 1) return true;
+        }
+      }
+      return false;
+    },
+
+    /**
+     * Cover the grid with about k lines of 3+ cells. Every cell starts as its own
+     * line; lines are joined end to end, shortest first. While possible a join must
+     * not make a line touch itself (such covers nearly always have one solution);
+     * after that any join is allowed until no short line is left and k is reached.
+     * Returns the lines, or null when a line shorter than 3 is left over.
+     */
+    cover(n, k, rand) {
+      const N = n * n;
+      const lines = [];
+      const lineOf = new Int32Array(N);
+      for (let i = 0; i < N; i++) {
+        lines.push([i]);
+        lineOf[i] = i;
+      }
+      let count = N;
+      const shuffle = (a) => {
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(rand() * (i + 1));
+          const t = a[i];
+          a[i] = a[j];
+          a[j] = t;
+        }
+        return a;
+      };
+      const touches = (A, B, e, f) => {
+        const inB = new Set(B);
+        for (const a of A) {
+          for (const x of Links.neighbors(n, a)) if (inB.has(x) && !(a === e && x === f)) return true;
+        }
+        return false;
+      };
+      const join = (allowTouch, onlyShort) => {
+        const alive = shuffle(lines.filter(Boolean)).sort((a, b) => a.length - b.length);
+        for (const line of alive) {
+          if (onlyShort && line.length >= 3) break;
+          const id = lineOf[line[0]];
+          const ends = line.length === 1 ? [line[0]] : [line[0], line[line.length - 1]];
+          const cands = [];
+          for (const e of ends) {
+            for (const f of Links.neighbors(n, e)) {
+              const B = lines[lineOf[f]];
+              if (lineOf[f] !== id && (B[0] === f || B[B.length - 1] === f)) cands.push([e, f]);
+            }
+          }
+          for (const [e, f] of shuffle(cands)) {
+            const A = lines[id][lines[id].length - 1] === e ? lines[id] : lines[id].slice().reverse();
+            const j = lineOf[f];
+            const B = lines[j][0] === f ? lines[j] : lines[j].slice().reverse();
+            if (!allowTouch && touches(A, B, e, f)) continue;
+            lines[id] = A.concat(B);
+            lines[j] = null;
+            for (const c of B) lineOf[c] = id;
+            count--;
+            return true;
+          }
+        }
+        return false;
+      };
+      while (count > k && join(false, false));
+      while (lines.some((l) => l && l.length < 3) && join(true, true));
+      while (count > k && join(true, false));
+      const out = lines.filter(Boolean);
+      return out.some((l) => l.length < 3) ? null : out;
+    },
+
+    /**
+     * A puzzle with exactly one solution: random covers are made until the
+     * solver finds just one way to fill the board.
+     */
+    generate(n, rand = Math.random) {
+      const [lo, hi] = PAIRS[n] || [Math.round(n * 1.1), Math.round(n * 1.3)];
+      for (let attempt = 0; attempt < 5000; attempt++) {
+        const k = lo + Math.floor(rand() * (hi - lo + 1));
+        const lines = Links.cover(n, k, rand);
+        if (!lines || lines.length > hi + 2) continue;
+        const puzzle = { n, pairs: lines.map((l) => [l[0], l[l.length - 1]]) };
+        const res = Links.solve(puzzle, 2, 20000);
+        if (res.count === 1 && !res.aborted) {
+          puzzle.solution = res.solutions[0];
+          return puzzle;
+        }
+      }
+      throw new Error('no puzzle found');
+    },
+
+    /** Numbered level `level` (0-based) for size n; always the same puzzle. */
+    level(n, level) {
+      const key = `${n}:${level}`;
+      if (!Links.cache.has(key)) Links.cache.set(key, Links.generate(n, Links.rng(Links.levelSeed(n, level))));
+      return Links.cache.get(key);
+    },
+    cache: new Map(),
+
+    /**
+     * Count solutions up to `limit` by growing each line from its first dot.
+     * Returns { count, solutions, aborted } where a solution is a list of lines.
+     */
+    solve(puzzle, limit = 2, maxNodes = 200000) {
+      const { n, pairs } = puzzle;
+      const N = n * n;
+      const K = pairs.length;
+      const nb = [];
+      for (let i = 0; i < N; i++) nb.push(Links.neighbors(n, i));
+      const owner = new Int8Array(N).fill(-1);
+      const head = [];
+      const target = [];
+      const done = new Array(K).fill(false);
+      const lines = [];
+      pairs.forEach(([a, b], k) => {
+        owner[a] = k;
+        owner[b] = k;
+        head.push(a);
+        target.push(b);
+        lines.push([a]);
+      });
+      let empty = N - 2 * K;
+      const solutions = [];
+      let nodes = 0;
+      let aborted = false;
+      const region = new Int16Array(N);
+      const queue = new Int16Array(N);
+      const isEnd = new Int32Array(N); // bit k: an open head or target of pair k
+
+      function feasible() {
+        isEnd.fill(0);
+        for (let k = 0; k < K; k++) {
+          if (done[k]) continue;
+          isEnd[head[k]] |= 1 << k;
+          isEnd[target[k]] |= 1 << k;
+        }
+        // Every empty cell needs two ways out.
+        for (let i = 0; i < N; i++) {
+          if (owner[i] !== -1) continue;
+          let exits = 0;
+          for (const j of nb[i]) if (owner[j] === -1 || isEnd[j]) exits++;
+          if (exits < 2) return false;
+        }
+        // Each empty region must be fillable by a pair whose ends both touch it,
+        // and each open pair needs its two ends in one region (or side by side).
+        region.fill(-1);
+        let okPairs = 0;
+        for (let k = 0; k < K; k++) {
+          if (!done[k] && nb[head[k]].includes(target[k])) okPairs |= 1 << k;
+        }
+        let r = 0;
+        for (let s = 0; s < N; s++) {
+          if (owner[s] !== -1 || region[s] !== -1) continue;
+          let hm = 0;
+          let tm = 0;
+          let qh = 0;
+          let qt = 0;
+          queue[qt++] = s;
+          region[s] = r;
+          while (qh < qt) {
+            const i = queue[qh++];
+            for (const j of nb[i]) {
+              if (owner[j] === -1) {
+                if (region[j] === -1) {
+                  region[j] = r;
+                  queue[qt++] = j;
+                }
+              } else if (isEnd[j]) {
+                const k = owner[j];
+                if (head[k] === j) hm |= 1 << k;
+                if (target[k] === j) tm |= 1 << k;
+              }
+            }
+          }
+          const both = hm & tm;
+          if (!both) return false;
+          okPairs |= both;
+          r++;
+        }
+        for (let k = 0; k < K; k++) if (!done[k] && !(okPairs & (1 << k))) return false;
+        return true;
+      }
+
+      function movesOf(k) {
+        const out = [];
+        for (const c of nb[head[k]]) if (owner[c] === -1 || c === target[k]) out.push(c);
+        return out;
+      }
+
+      function rec() {
+        if (++nodes > maxNodes) {
+          aborted = true;
+          return;
+        }
+        let best = -1;
+        let bestMoves = null;
+        for (let k = 0; k < K; k++) {
+          if (done[k]) continue;
+          const m = movesOf(k);
+          if (m.length === 0) return;
+          if (!bestMoves || m.length < bestMoves.length) {
+            best = k;
+            bestMoves = m;
+            if (m.length === 1) break;
+          }
+        }
+        if (best < 0) {
+          if (empty === 0) solutions.push(lines.map((l) => l.slice()));
+          return;
+        }
+        const k = best;
+        const from = head[k];
+        for (const c of bestMoves) {
+          lines[k].push(c);
+          if (c === target[k]) {
+            done[k] = true;
+            if (feasible()) rec();
+            done[k] = false;
+          } else {
+            owner[c] = k;
+            head[k] = c;
+            empty--;
+            if (feasible()) rec();
+            empty++;
+            head[k] = from;
+            owner[c] = -1;
+          }
+          lines[k].pop();
+          if (solutions.length >= limit || aborted) return;
+        }
+      }
+
+      if (feasible()) rec();
+      return { count: solutions.length, solutions, aborted };
+    },
+
+    // ---------- play
+
+    newGame(puzzle) {
+      return { n: puzzle.n, pairs: puzzle.pairs, solution: puzzle.solution, paths: puzzle.pairs.map(() => []) };
+    },
+
+    /** Pair whose dot sits on cell i, or -1. */
+    endpointOf(game, i) {
+      return game.pairs.findIndex(([a, b]) => a === i || b === i);
+    },
+
+    /** Pair whose line covers cell i, or -1. */
+    ownerOf(game, i) {
+      return game.paths.findIndex((p) => p.includes(i));
+    },
+
+    isConnected(game, k) {
+      const p = game.paths[k];
+      if (p.length < 2) return false;
+      const [a, b] = game.pairs[k];
+      return (p[0] === a && p[p.length - 1] === b) || (p[0] === b && p[p.length - 1] === a);
+    },
+
+    connectedCount(game) {
+      let c = 0;
+      for (let k = 0; k < game.pairs.length; k++) if (Links.isConnected(game, k)) c++;
+      return c;
+    },
+
+    /** Cells covered by a line of at least two cells. */
+    filledCount(game) {
+      const seen = new Set();
+      for (const p of game.paths) if (p.length >= 2) for (const c of p) seen.add(c);
+      return seen.size;
+    },
+
+    isSolved(game) {
+      return Links.connectedCount(game) === game.pairs.length && Links.filledCount(game) === game.n * game.n;
+    },
+
+    /**
+     * Start drawing at cell i: a dot starts its pair's line afresh; a cell on a
+     * line picks that line up there. Returns a drag { color, path } or null.
+     */
+    beginDrag(game, i) {
+      const e = Links.endpointOf(game, i);
+      if (e >= 0) {
+        // Picking up the free end of an unfinished line carries on drawing it.
+        const p = game.paths[e];
+        if (p.length > 1 && p[p.length - 1] === i && !Links.isConnected(game, e)) return { color: e, path: p.slice() };
+        return { color: e, path: [i] };
+      }
+      const k = Links.ownerOf(game, i);
+      if (k < 0) return null;
+      const p = game.paths[k];
+      return { color: k, path: p.slice(0, p.indexOf(i) + 1) };
+    },
+
+    /** Move the drawing end to the neighbouring cell i. Returns the new drag (or the same one). */
+    stepDrag(game, drag, i) {
+      const { color, path } = drag;
+      const last = path[path.length - 1];
+      if (i === last || i < 0 || i >= game.n * game.n || !Links.adjacent(game.n, last, i)) return drag;
+      const back = path.indexOf(i);
+      if (back >= 0) return { color, path: path.slice(0, back + 1) };
+      const [a, b] = game.pairs[color];
+      // A line that has reached its partner stops there.
+      if (path.length > 1 && (last === a || last === b)) return drag;
+      const e = Links.endpointOf(game, i);
+      if (e >= 0 && e !== color) return drag;
+      return { color, path: [...path, i] };
+    },
+
+    /** The lines with the drag applied: other lines are cut back where the drag crosses them. */
+    applyDrag(game, drag) {
+      const used = new Set(drag.path);
+      const paths = game.paths.map((p, k) => {
+        if (k === drag.color) return drag.path.length > 1 ? drag.path.slice() : [];
+        const cut = p.findIndex((c) => used.has(c));
+        return cut < 0 ? p : p.slice(0, cut);
+      });
+      return { ...game, paths };
+    },
+
+    /** Lay one line of the solution, preferring pairs not yet joined. Returns { game, color } or null. */
+    hint(game) {
+      if (!game.solution) return null;
+      const same = (k) => {
+        const p = game.paths[k];
+        const s = game.solution[k];
+        return p.length === s.length && (p.every((c, i) => c === s[i]) || p.every((c, i) => c === s[s.length - 1 - i]));
+      };
+      let pick = -1;
+      for (let k = 0; k < game.pairs.length && pick < 0; k++) if (!Links.isConnected(game, k)) pick = k;
+      for (let k = 0; k < game.pairs.length && pick < 0; k++) if (!same(k)) pick = k;
+      if (pick < 0) return null;
+      return { game: Links.applyDrag(game, { color: pick, path: game.solution[pick].slice() }), color: pick };
+    },
+
+    formatTime(secs) {
+      const s = Math.max(0, Math.floor(secs));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    },
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = Links;
+  if (typeof document === 'undefined') return;
+
+  // ---------- browser UI
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const U = 100; // board units per cell
+  const PAD = 10;
+  // Pair colours are the same in both themes so a level always looks the same.
+  const COLORS = ['#ff3b5c', '#2f80ff', '#1fc46b', '#ffc21a', '#ff7a1a', '#9b5cff', '#12c8e0',
+    '#ff5cc8', '#8fd01a', '#0fa89a', '#b5784a', '#5b5bf0', '#c0174e', '#7d8aa0'];
+  const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    size: $('size'), level: $('level'), prev: $('prev'), next: $('next'), hint: $('hint'), reset: $('reset'),
+    pairs: $('pairs'), fill: $('fill'), fillBar: $('fill-bar'), time: $('time'), best: $('best'), bestStat: $('best-stat'),
+    wrap: $('board-wrap'), board: $('board'), fx: $('fx'), loupe: $('loupe'), status: $('status'),
+  };
+
+  let n = 7;
+  let levelIdx = 0;
+  let game = null; // committed state
+  let view = null; // state shown (committed + drag in progress)
+  let drag = null;
+  let dragPointer = null;
+  let cursor = 0;
+  let keyDrawing = false;
+  let showCursor = false;
+  let startedAt = 0;
+  let elapsed = 0;
+  let ticker = null;
+  let won = false;
+  let hintsUsed = 0;
+  let combo = 0;
+  let lastLinkAt = 0;
+  let resultTimer = null;
+  let resultEl = null;
+  const shapes = {}; // svg elements
+
+  // ---------- storage
+
+  function load(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* storage unavailable: not kept */ }
+  }
+  function solvedSet(size) {
+    try { return new Set(JSON.parse(load(`links-solved-${size}`)) || []); } catch { return new Set(); }
+  }
+  function markSolved(size, idx) {
+    const s = solvedSet(size);
+    s.add(idx);
+    save(`links-solved-${size}`, JSON.stringify([...s].sort((a, b) => a - b)));
+  }
+  const bestKey = () => `links-best-${n}-${levelIdx}`;
+  function loadBest() {
+    const v = parseInt(load(bestKey()), 10);
+    return Number.isFinite(v) ? v : null;
+  }
+
+  // ---------- svg helpers
+
+  function el(name, attrs, parent) {
+    const node = document.createElementNS(SVG_NS, name);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  const cx = (i) => (i % n) * U + U / 2;
+  const cy = (i) => Math.floor(i / n) * U + U / 2;
+  function lineD(path) {
+    if (path.length < 2) return '';
+    return path.map((c, k) => `${k ? 'L' : 'M'}${cx(c)} ${cy(c)}`).join(' ');
+  }
+  const colorOf = (k) => COLORS[k % COLORS.length];
+
+  // ---------- build and render
+
+  function build() {
+    const svg = els.board;
+    svg.innerHTML = '';
+    const size = n * U;
+    svg.setAttribute('viewBox', `${-PAD} ${-PAD} ${size + 2 * PAD} ${size + 2 * PAD}`);
+    const defs = el('defs', {}, svg);
+    const f = el('filter', { id: 'lk-glow', x: '-20%', y: '-20%', width: '140%', height: '140%' }, defs);
+    el('feGaussianBlur', { stdDeviation: 9 }, f);
+    const scene = el('g', { id: 'lk-scene' }, svg);
+    el('rect', { x: -PAD, y: -PAD, width: size + 2 * PAD, height: size + 2 * PAD, rx: 26, class: 'bg' }, scene);
+    const cellsG = el('g', { class: 'cells' }, scene);
+    shapes.cells = [];
+    for (let i = 0; i < n * n; i++) {
+      const r = el('rect', { x: (i % n) * U + 4, y: Math.floor(i / n) * U + 4, width: U - 8, height: U - 8, rx: 16, class: 'cell' }, cellsG);
+      shapes.cells.push(r);
+    }
+    const glowG = el('g', { class: 'glows', filter: 'url(#lk-glow)' }, scene);
+    const linesG = el('g', { class: 'lines' }, scene);
+    shapes.glow = [];
+    shapes.line = [];
+    shapes.shine = [];
+    shapes.dots = [];
+    game.pairs.forEach(([a, b], k) => {
+      const color = colorOf(k);
+      shapes.glow.push(el('path', { class: 'glow', stroke: color }, glowG));
+      const g = el('g', { class: 'line' }, linesG);
+      shapes.line.push(el('path', { class: 'body', stroke: color }, g));
+      shapes.shine.push(el('path', { class: 'shine' }, g));
+    });
+    shapes.pulse = el('g', { class: 'pulses' }, scene);
+    const dotsG = el('g', { class: 'dots' }, scene);
+    game.pairs.forEach(([a, b], k) => {
+      const color = colorOf(k);
+      const pair = [];
+      for (const c of [a, b]) {
+        const g = el('g', { class: 'dot', transform: `translate(${cx(c)} ${cy(c)})` }, dotsG);
+        const inner = el('g', { class: 'dot-inner' }, g);
+        el('circle', { r: 36, class: 'dot-ring', stroke: color }, inner);
+        el('circle', { r: 27, fill: color, class: 'dot-core' }, inner);
+        el('circle', { r: 8, cx: -8, cy: -9, class: 'dot-shine' }, inner);
+        pair.push(inner);
+        shapes.dots[c] = { g, inner, k };
+      }
+    });
+    shapes.head = el('circle', { r: 44, class: 'head', visibility: 'hidden' }, scene);
+    shapes.cursor = el('rect', { width: U, height: U, rx: 18, class: 'cursor', visibility: 'hidden' }, svg);
+
+    els.loupe.innerHTML = '';
+    shapes.loupeSvg = el('svg', { viewBox: '0 0 100 100' }, els.loupe);
+    el('use', { href: '#lk-scene' }, shapes.loupeSvg);
+
+    resultEl = document.createElement('div');
+    resultEl.className = 'result-card';
+    resultEl.setAttribute('role', 'status');
+    resultEl.hidden = true;
+    els.wrap.querySelector('.result-card')?.remove();
+    els.wrap.appendChild(resultEl);
+  }
+
+  function render() {
+    const owner = new Array(n * n).fill(-1);
+    view.paths.forEach((p, k) => { if (p.length > 1) for (const c of p) owner[c] = k; });
+    shapes.cells.forEach((r, i) => {
+      const k = owner[i];
+      if (k >= 0) {
+        r.style.fill = colorOf(k);
+        r.classList.add('owned');
+      } else {
+        r.style.fill = '';
+        r.classList.remove('owned');
+      }
+    });
+    view.paths.forEach((p, k) => {
+      const d = lineD(p);
+      shapes.glow[k].setAttribute('d', d);
+      shapes.line[k].setAttribute('d', d);
+      shapes.shine[k].setAttribute('d', d);
+      const linked = Links.isConnected(view, k);
+      for (const c of game.pairs[k]) shapes.dots[c].g.classList.toggle('linked', linked);
+    });
+    if (drag) {
+      const end = drag.path[drag.path.length - 1];
+      shapes.head.setAttribute('cx', cx(end));
+      shapes.head.setAttribute('cy', cy(end));
+      shapes.head.setAttribute('fill', colorOf(drag.color));
+      shapes.head.setAttribute('visibility', 'visible');
+    } else {
+      shapes.head.setAttribute('visibility', 'hidden');
+    }
+    shapes.cursor.setAttribute('x', (cursor % n) * U);
+    shapes.cursor.setAttribute('y', Math.floor(cursor / n) * U);
+    shapes.cursor.setAttribute('visibility', showCursor ? 'visible' : 'hidden');
+    shapes.cursor.classList.toggle('drawing', keyDrawing);
+
+    const linked = Links.connectedCount(view);
+    const fill = Math.round((100 * Links.filledCount(view)) / (n * n));
+    els.pairs.textContent = `${linked}/${game.pairs.length}`;
+    els.fill.textContent = `${fill}%`;
+    els.fillBar.style.width = `${fill}%`;
+    const best = loadBest();
+    els.bestStat.hidden = best === null;
+    if (best !== null) els.best.textContent = Links.formatTime(best);
+    els.hint.disabled = won;
+    renderTime();
+  }
+
+  function renderTime() {
+    const secs = ticker ? (Date.now() - startedAt) / 1000 : elapsed;
+    els.time.textContent = Links.formatTime(secs);
+  }
+
+  function startTimer() {
+    if (ticker || won) return;
+    startedAt = Date.now() - elapsed * 1000;
+    ticker = setInterval(renderTime, 250);
+  }
+  function stopTimer() {
+    if (ticker) elapsed = Math.floor((Date.now() - startedAt) / 1000);
+    clearInterval(ticker);
+    ticker = null;
+  }
+
+  // ---------- juice
+
+  function boardPoint(i) {
+    // Cell centre in pixels relative to the board wrapper.
+    const box = els.board.getBoundingClientRect();
+    const wrapBox = els.wrap.getBoundingClientRect();
+    const scale = box.width / (n * U + 2 * PAD);
+    return { x: box.left - wrapBox.left + (cx(i) + PAD) * scale, y: box.top - wrapBox.top + (cy(i) + PAD) * scale, scale };
+  }
+
+  function burst(i, color, count = 12, spread = 1) {
+    if (reduceMotion) return;
+    const { x, y, scale } = boardPoint(i);
+    for (let q = 0; q < count; q++) {
+      const p = document.createElement('span');
+      p.className = 'spark';
+      p.style.background = color;
+      p.style.color = color;
+      p.style.left = `${x}px`;
+      p.style.top = `${y}px`;
+      const size = 4 + Math.random() * 6;
+      p.style.width = p.style.height = `${size}px`;
+      els.fx.appendChild(p);
+      const ang = Math.random() * Math.PI * 2;
+      const dist = (40 + Math.random() * 70) * scale * 1.3 * spread;
+      const anim = p.animate([
+        { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${Math.cos(ang) * dist}px), calc(-50% + ${Math.sin(ang) * dist}px)) scale(0.2)`, opacity: 0 },
+      ], { duration: 500 + Math.random() * 400, easing: 'cubic-bezier(.2,.7,.3,1)' });
+      anim.onfinish = () => p.remove();
+    }
+  }
+
+  function popText(i, text, color, big = false) {
+    const { x, y } = boardPoint(i);
+    const t = document.createElement('span');
+    t.className = big ? 'pop big' : 'pop';
+    t.textContent = text;
+    t.style.left = `${x}px`;
+    t.style.top = `${y}px`;
+    t.style.color = color;
+    els.fx.appendChild(t);
+    if (reduceMotion) {
+      setTimeout(() => t.remove(), 900);
+      return;
+    }
+    const anim = t.animate([
+      { transform: 'translate(-50%, -30%) scale(0.5)', opacity: 0 },
+      { transform: 'translate(-50%, -110%) scale(1.15)', opacity: 1, offset: 0.25 },
+      { transform: 'translate(-50%, -220%) scale(1)', opacity: 0 },
+    ], { duration: 1000, easing: 'ease-out' });
+    anim.onfinish = () => t.remove();
+  }
+
+  function bounce(node, scale = 1.35, duration = 380) {
+    if (reduceMotion || !node) return;
+    node.animate([
+      { transform: 'scale(1)' },
+      { transform: `scale(${scale}, ${2 - scale})`, offset: 0.35 },
+      { transform: `scale(${2 - scale * 0.85}, ${scale * 0.92})`, offset: 0.65 },
+      { transform: 'scale(1)' },
+    ], { duration, easing: 'ease-out' });
+  }
+
+  function pulseAlong(k) {
+    if (reduceMotion) return;
+    const p = el('path', { d: lineD(view.paths[k]), class: 'pulse', pathLength: 1 }, shapes.pulse);
+    const anim = p.animate([
+      { strokeDashoffset: 0.25 },
+      { strokeDashoffset: -1 },
+    ], { duration: 650, easing: 'ease-in-out' });
+    anim.onfinish = () => p.remove();
+  }
+
+  function tick(i) {
+    if (reduceMotion) return;
+    shapes.cells[i].animate([
+      { transform: 'scale(0.78)' }, { transform: 'scale(1.06)', offset: 0.6 }, { transform: 'scale(1)' },
+    ], { duration: 220, easing: 'ease-out' });
+  }
+
+  function say(text) {
+    els.status.textContent = text;
+  }
+
+  function onLinked(k, now) {
+    const [a, b] = game.pairs[k];
+    const p = view.paths[k];
+    const end = p[p.length - 1];
+    const color = colorOf(k);
+    pulseAlong(k);
+    bounce(shapes.dots[a].inner, 1.4);
+    bounce(shapes.dots[b].inner, 1.4);
+    burst(end, color, 14);
+    combo = now - lastLinkAt < 3500 ? combo + 1 : 1;
+    lastLinkAt = now;
+    popText(end, combo > 1 ? `Combo ×${combo}` : 'Linked!', color, combo > 1);
+    if (navigator.vibrate && dragPointer === 'touch') navigator.vibrate(15);
+  }
+
+  // ---------- drawing
+
+  function cellAt(clientX, clientY) {
+    const box = els.board.getBoundingClientRect();
+    const total = n * U + 2 * PAD;
+    const ux = ((clientX - box.left) / box.width) * total - PAD;
+    const uy = ((clientY - box.top) / box.height) * total - PAD;
+    const c = Math.min(n - 1, Math.max(0, Math.floor(ux / U)));
+    const r = Math.min(n - 1, Math.max(0, Math.floor(uy / U)));
+    return { cell: r * n + c, ux, uy };
+  }
+
+  function begin(i) {
+    if (won) return false;
+    const d = Links.beginDrag(game, i);
+    if (!d) return false;
+    drag = d;
+    startTimer();
+    say('');
+    const dot = shapes.dots[d.path[d.path.length - 1]];
+    if (dot) bounce(dot.inner, 1.25, 300);
+    update();
+    return true;
+  }
+
+  // Walk the line toward cell `to` one neighbour at a time.
+  function moveTo(to) {
+    if (!drag) return;
+    for (let guard = 0; guard < 4 * n; guard++) {
+      const last = drag.path[drag.path.length - 1];
+      if (last === to) break;
+      const dr = Math.floor(to / n) - Math.floor(last / n);
+      const dc = (to % n) - (last % n);
+      const vertical = dr ? last + Math.sign(dr) * n : -1;
+      const horizontal = dc ? last + Math.sign(dc) : -1;
+      const order = Math.abs(dr) > Math.abs(dc) ? [vertical, horizontal] : [horizontal, vertical];
+      let moved = false;
+      for (const t of order) {
+        if (t < 0) continue;
+        const nd = Links.stepDrag(game, drag, t);
+        if (nd !== drag) {
+          const grew = nd.path.length > drag.path.length;
+          drag = nd;
+          if (grew) tick(t);
+          moved = true;
+          break;
+        }
+      }
+      if (!moved) break;
+      if (update()) return;
+    }
+  }
+
+  // Show the drag; returns true when the move solved the level.
+  function update() {
+    const before = view;
+    view = drag ? Links.applyDrag(game, drag) : game;
+    render();
+    const now = performance.now();
+    for (let k = 0; k < game.pairs.length; k++) {
+      if (Links.isConnected(view, k) && !Links.isConnected(before, k)) onLinked(k, now);
+    }
+    if (drag && Links.isSolved(view)) {
+      commit();
+      finish();
+      return true;
+    }
+    return false;
+  }
+
+  function commit() {
+    if (!drag) return;
+    game = Links.applyDrag(game, drag);
+    view = game;
+    drag = null;
+    keyDrawing = false;
+    hideLoupe();
+    render();
+    if (!won && Links.connectedCount(game) === game.pairs.length && !Links.isSolved(game)) {
+      say('Every pair is linked — now fill the empty cells.');
+    }
+  }
+
+  function cancel() {
+    if (!drag) return;
+    drag = null;
+    keyDrawing = false;
+    view = game;
+    hideLoupe();
+    render();
+  }
+
+  function showLoupe(ux, uy, clientX, clientY) {
+    const wrapBox = els.wrap.getBoundingClientRect();
+    const span = U * 2.2;
+    const vx = Math.min(n * U + PAD - span / 2, Math.max(-PAD + span / 2, ux));
+    const vy = Math.min(n * U + PAD - span / 2, Math.max(-PAD + span / 2, uy));
+    shapes.loupeSvg.setAttribute('viewBox', `${vx - span / 2} ${vy - span / 2} ${span} ${span}`);
+    const size = els.loupe.offsetWidth || 104;
+    let x = clientX - wrapBox.left - size / 2;
+    let y = clientY - wrapBox.top - size - 46;
+    if (y < -size / 2) y = clientY - wrapBox.top + 46; // near the top: show below the finger
+    x = Math.max(-8, Math.min(wrapBox.width - size + 8, x));
+    els.loupe.style.transform = `translate(${x}px, ${y}px)`;
+    els.loupe.hidden = false;
+  }
+  function hideLoupe() {
+    els.loupe.hidden = true;
+  }
+
+  els.board.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const { cell, ux, uy } = cellAt(e.clientX, e.clientY);
+    showCursor = false;
+    cursor = cell;
+    keyDrawing = false;
+    if (drag) cancel();
+    dragPointer = e.pointerType;
+    if (!begin(cell)) return;
+    e.preventDefault();
+    try { els.board.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    if (e.pointerType !== 'mouse') showLoupe(ux, uy, e.clientX, e.clientY);
+  });
+  els.board.addEventListener('pointermove', (e) => {
+    if (!drag || keyDrawing) return;
+    const { cell, ux, uy } = cellAt(e.clientX, e.clientY);
+    moveTo(cell);
+    if (drag && e.pointerType !== 'mouse') showLoupe(ux, uy, e.clientX, e.clientY);
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    els.board.addEventListener(type, () => {
+      if (!keyDrawing) commit();
+    });
+  }
+  els.board.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  els.board.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const r = Math.floor(cursor / n);
+    const c = cursor % n;
+    const moves = { ArrowUp: [r - 1, c], ArrowDown: [r + 1, c], ArrowLeft: [r, c - 1], ArrowRight: [r, c + 1] };
+    if (moves[e.key]) {
+      e.preventDefault();
+      const [nr, nc] = moves[e.key];
+      if (nr < 0 || nc < 0 || nr >= n || nc >= n) return;
+      const next = nr * n + nc;
+      showCursor = true;
+      if (keyDrawing && drag) {
+        moveTo(next);
+        if (drag) cursor = drag.path[drag.path.length - 1];
+        else cursor = next;
+      } else {
+        cursor = next;
+      }
+      render();
+    } else if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      showCursor = true;
+      if (keyDrawing) commit();
+      else if (begin(cursor)) keyDrawing = true;
+      render();
+    } else if (e.key === 'Escape') {
+      cancel();
+    }
+  });
+  els.board.addEventListener('blur', () => {
+    if (keyDrawing) commit();
+    showCursor = false;
+    render();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('select')) return;
+    if (e.key === 'h' || e.key === 'H') hint();
+    else if (e.key === 'c' || e.key === 'C') clearBoard();
+  });
+
+  // ---------- hint, clear, win
+
+  function hint() {
+    if (won) return;
+    cancel();
+    const res = Links.hint(game);
+    if (!res) return;
+    hintsUsed++;
+    startTimer();
+    const before = view;
+    game = res.game;
+    view = game;
+    render();
+    const now = performance.now();
+    for (let k = 0; k < game.pairs.length; k++) {
+      if (k !== res.color && Links.isConnected(view, k) && !Links.isConnected(before, k)) onLinked(k, now);
+    }
+    pulseAlong(res.color);
+    const p = game.paths[res.color];
+    for (const c of p) tick(c);
+    for (const c of game.pairs[res.color]) bounce(shapes.dots[c].inner, 1.3);
+    popText(p[Math.floor(p.length / 2)], 'Hint', colorOf(res.color));
+    say(`Hints used: ${hintsUsed}`);
+    if (Links.isSolved(game)) finish();
+  }
+
+  function clearBoard() {
+    if (won) return;
+    cancel();
+    game = { ...game, paths: game.pairs.map(() => []) };
+    view = game;
+    say('');
+    render();
+  }
+
+  function finish() {
+    won = true;
+    stopTimer();
+    const best = loadBest();
+    const newBest = hintsUsed === 0 && (best === null || elapsed < best);
+    if (newBest) save(bestKey(), String(elapsed));
+    markSolved(n, levelIdx);
+    fillLevels();
+    render();
+    // Ripple outward from the last cell drawn.
+    const origin = cursor;
+    const delays = [];
+    shapes.cells.forEach((r, i) => {
+      const d = Math.abs(Math.floor(i / n) - Math.floor(origin / n)) + Math.abs((i % n) - (origin % n));
+      delays.push(d);
+      if (!reduceMotion) {
+        r.animate([
+          { transform: 'scale(1)', filter: 'brightness(1)' },
+          { transform: 'scale(0.72)', filter: 'brightness(1.6)', offset: 0.4 },
+          { transform: 'scale(1)', filter: 'brightness(1)' },
+        ], { duration: 520, delay: d * 55, easing: 'ease-in-out' });
+      }
+    });
+    els.board.classList.add('won');
+    const far = Math.max(...delays);
+    if (!reduceMotion) {
+      setTimeout(() => {
+        for (let q = 0; q < 6; q++) {
+          const i = Math.floor(Math.random() * n * n);
+          const k = view.paths.findIndex((p) => p.includes(i));
+          burst(i, colorOf(Math.max(0, k)), 10, 1.4);
+        }
+      }, far * 55 + 200);
+    }
+    say('');
+    resultTimer = setTimeout(() => showResult(newBest), reduceMotion ? 200 : far * 55 + 800);
+  }
+
+  function showResult(newBest) {
+    const best = loadBest();
+    resultEl.innerHTML = '';
+    const h = document.createElement('h2');
+    h.textContent = hintsUsed ? 'Linked up!' : 'Perfect flow!';
+    const p = document.createElement('p');
+    p.textContent = `Level ${levelIdx + 1} · ${n}×${n} in ${Links.formatTime(elapsed)}`;
+    const p2 = document.createElement('p');
+    p2.className = 'result-best';
+    if (hintsUsed) p2.textContent = `${hintsUsed} hint${hintsUsed > 1 ? 's' : ''} used${best !== null ? ` · best ${Links.formatTime(best)}` : ''}`;
+    else p2.textContent = newBest ? 'New best time!' : `Best ${Links.formatTime(best)}`;
+    const row = document.createElement('div');
+    row.className = 'result-actions';
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'btn ghost';
+    again.textContent = 'Replay';
+    again.addEventListener('click', () => startLevel(levelIdx));
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'btn';
+    next.textContent = levelIdx + 1 < LEVELS ? 'Next level' : 'Back to 1';
+    next.addEventListener('click', () => startLevel((levelIdx + 1) % LEVELS));
+    row.append(again, next);
+    resultEl.append(h, p, p2, row);
+    resultEl.hidden = false;
+    next.focus();
+  }
+
+  // ---------- levels
+
+  function fillLevels() {
+    const solved = solvedSet(n);
+    els.level.innerHTML = '';
+    for (let i = 0; i < LEVELS; i++) {
+      const o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = `${i + 1}${solved.has(i) ? ' ✓' : ''}`;
+      els.level.appendChild(o);
+    }
+    els.level.value = String(levelIdx);
+  }
+
+  function startLevel(idx) {
+    stopTimer();
+    clearTimeout(resultTimer);
+    levelIdx = Math.max(0, Math.min(LEVELS - 1, idx));
+    save('links-size', String(n));
+    save(`links-level-${n}`, String(levelIdx));
+    game = Links.newGame(Links.level(n, levelIdx));
+    view = game;
+    drag = null;
+    keyDrawing = false;
+    won = false;
+    elapsed = 0;
+    hintsUsed = 0;
+    combo = 0;
+    cursor = Math.min(cursor, n * n - 1);
+    els.board.classList.remove('won');
+    els.board.style.setProperty('--n', n);
+    els.fx.innerHTML = '';
+    say('');
+    fillLevels();
+    els.prev.disabled = levelIdx === 0;
+    els.next.disabled = levelIdx === LEVELS - 1;
+    build();
+    render();
+  }
+
+  function startSize(size) {
+    n = SIZES.includes(size) ? size : 7;
+    els.size.value = String(n);
+    const saved = parseInt(load(`links-level-${n}`), 10);
+    startLevel(Number.isFinite(saved) ? saved : 0);
+  }
+
+  els.size.addEventListener('change', () => startSize(Number(els.size.value)));
+  els.level.addEventListener('change', () => startLevel(Number(els.level.value)));
+  els.prev.addEventListener('click', () => startLevel(levelIdx - 1));
+  els.next.addEventListener('click', () => startLevel(levelIdx + 1));
+  els.hint.addEventListener('click', hint);
+  els.reset.addEventListener('click', clearBoard);
+
+  startSize(parseInt(load('links-size'), 10) || 5);
+})();

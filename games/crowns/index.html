@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crowns</title>
+  <script src="../shared/theme.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Crowns<svg class="logo-crown" viewBox="0 0 100 100" aria-hidden="true"><path d="M16 74 L9 32 L33 52 L50 18 L67 52 L91 32 L84 74 Z"/><rect x="16" y="74" width="68" height="12" rx="4"/></svg></h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="true">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="false">Practice</button>
+      </div>
+      <label id="size-label">Size
+        <select id="size">
+          <option value="6">6 × 6</option>
+          <option value="7">7 × 7</option>
+          <option value="8" selected>8 × 8</option>
+          <option value="9">9 × 9</option>
+        </select>
+      </label>
+      <button id="new-game" class="btn" type="button">New puzzle</button>
+      <button id="auto-x" class="btn ghost" type="button" aria-pressed="true" title="Grey out the cells your crowns rule out">Auto-×</button>
+    </div>
+
+    <div class="stats">
+      <p class="stat puzzle-name" id="puzzle-name">Daily</p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat">Crowns <strong id="count">0/8</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+      <p class="stat streak" id="streak-stat" hidden>Streak <strong id="streak"></strong></p>
+    </div>
+
+    <div class="board-wrap" id="board-wrap">
+      <div id="board" class="board" role="grid" aria-label="Crowns board"></div>
+      <div id="fx" class="fx" aria-hidden="true"></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+
+    <div class="actions">
+      <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
+      <button id="clear" class="btn ghost" type="button">Clear</button>
+      <button id="hint" class="btn" type="button">Hint</button>
+    </div>
+
+    <p class="status" id="status" aria-live="polite"></p>
+    <p class="help">Place one crown in every row, column and colour region. Crowns may not touch, not even diagonally. Tap a cell for ×, again for a crown; drag to paint ×. Right-click places a crown. Keys: arrows, <kbd>Space</kbd> cycle, <kbd>X</kbd> cross, <kbd>C</kbd> crown, <kbd>U</kbd> undo, <kbd>H</kbd> hint (press twice to apply).</p>
+  </main>
+
+  <script src="crowns.js"></script>
+</body>
+</html>

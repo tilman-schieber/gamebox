@@ -1,0 +1,130 @@
+/* Plopnova: the jar, the HUD and the result card. Layout comes from shared/base.css. */
+
+:root {
+  --md-sky-top: #efe7ff;
+  --md-sky-bottom: #fff0e4;
+  --md-star: #b49ad8;
+  --md-floor: rgba(143, 110, 190, 0.22);
+  --md-ink: #2b2140;
+  --md-glass: #d9ccef;
+}
+
+:root[data-theme="dark"] {
+  --md-sky-top: #161430;
+  --md-sky-bottom: #2c1f3d;
+  --md-star: #ffffff;
+  --md-floor: rgba(190, 150, 255, 0.22);
+  --md-ink: #0e0b1c;
+  --md-glass: #4a3f66;
+}
+
+.container { max-width: 560px; gap: 14px; }
+
+.logo span {
+  background: linear-gradient(90deg, #ff8fb1, #b98cff 55%, #5fd6e8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hud { align-items: center; gap: 8px; }
+.hud .btn { margin-left: auto; }
+.hud .narrow { display: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.stat {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.stat strong {
+  display: inline-block;
+  min-width: 2ch;
+  font-size: 1.2rem;
+  letter-spacing: normal;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat strong.bump { animation: bump 0.32s ease; }
+
+@keyframes bump {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.35); color: #c46bff; }
+  100% { transform: scale(1); }
+}
+
+.next-stat { padding-right: 4px; }
+.next-stat canvas { width: 36px; height: 36px; }
+
+.play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.stage {
+  position: relative;
+  border-radius: 22px;
+  box-shadow:
+    0 0 0 3px var(--md-glass),
+    0 14px 34px rgb(40 20 80 / 0.22);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.stage > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.ladder { display: block; height: 44px; }
+
+.result-card { padding: 20px; }
+.result-card h2 { font-size: 2.1rem; }
+.result-card .result-score {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.result-card .result-best { color: var(--text-muted); }
+.result-card.new-best .result-best { color: #c46bff; font-weight: 800; }
+.result-card .result-extra { font-size: 0.9rem; color: var(--text-muted); }
+.result-art { width: 90px; height: 90px; animation: float 2.4s ease-in-out infinite; }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-6px) rotate(4deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat strong.bump { animation: none; }
+  .result-art { animation: none; }
+}
+
+@media (max-width: 520px) {
+  .hud { gap: 6px; }
+  .stat { padding: 0 9px; gap: 6px; font-size: 10px; }
+  .stat strong { font-size: 1.05rem; }
+  .hud .btn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+  .hud .wide { display: none; }
+  .hud .narrow { display: block; }
+}

@@ -1,0 +1,427 @@
+/* Popgrid board, tray and effects. Layout and controls come from shared/base.css.
+   Block colours are fixed candy colours in both themes, like the 2048 tiles. */
+
+.container { max-width: 480px; }
+
+/* Particles may fly past the board; never let them widen the page. */
+html, body { overflow-x: hidden; }
+
+.logo span {
+  background: linear-gradient(90deg, #ff6b6b, #fcc419 35%, #20c997 65%, #845ef7);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---------- HUD */
+
+.hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.score-box {
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+  min-width: 96px;
+}
+
+.score-box .label,
+.best {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.score-box strong {
+  margin-top: 4px;
+  font-size: 2.3rem;
+  font-weight: 800;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  transform-origin: left center;
+}
+
+.score-box.bump strong { animation: bump 0.35s ease; }
+
+@keyframes bump {
+  40% { transform: scale(1.12); }
+}
+
+.hud-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.best { margin: 0; white-space: nowrap; }
+.best strong { font-size: 1.05rem; letter-spacing: normal; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+
+.combo {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff6b6b, #ff9f43);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(255 107 107 / 0.35);
+  animation: combo-in 0.3s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.combo[hidden] { display: none; }
+.combo strong { font-size: 1.1rem; letter-spacing: 0; }
+
+.lives { display: inline-flex; gap: 3px; }
+.lives i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+}
+.lives i.used { background: rgb(255 255 255 / 0.35); }
+
+@keyframes combo-in {
+  from { transform: scale(0.4); opacity: 0; }
+}
+
+/* ---------- board */
+
+.stage {
+  position: relative;
+  border-radius: 18px;
+}
+
+.board {
+  --cell-bg: color-mix(in srgb, var(--empty) 55%, var(--surface));
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 10px;
+  background: var(--board);
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.14), inset 0 2px 0 rgb(255 255 255 / 0.18);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+:root[data-theme="dark"] .board {
+  --cell-bg: color-mix(in srgb, var(--surface) 70%, var(--bg));
+  background: color-mix(in srgb, var(--board) 55%, var(--bg));
+}
+
+.cell {
+  position: relative;
+  border-radius: 22%;
+  background: var(--cell-bg);
+  box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.08);
+}
+
+/* A block: a glossy jelly cube. Used on the board and for tray pieces. */
+.cell.filled,
+.cell.clearing::after,
+.blk {
+  background:
+    radial-gradient(circle at 30% 26%, rgb(255 255 255 / 0.55) 0 9%, transparent 10%),
+    linear-gradient(160deg, rgb(255 255 255 / 0.32), transparent 55%),
+    var(--c);
+  box-shadow:
+    inset 0 -4px 0 rgb(0 0 0 / 0.2),
+    inset 0 2px 0 rgb(255 255 255 / 0.35),
+    0 2px 4px rgb(0 0 0 / 0.15);
+}
+
+.blk {
+  position: absolute;
+  border-radius: 22%;
+}
+
+.cell.ghost {
+  background: color-mix(in srgb, var(--g) 45%, var(--cell-bg));
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--g) 80%, transparent);
+}
+
+.cell.ghost.bad {
+  background: color-mix(in srgb, var(--danger) 30%, var(--cell-bg));
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+.cell.filled.ghost.bad {
+  background:
+    linear-gradient(color-mix(in srgb, var(--danger) 35%, transparent), color-mix(in srgb, var(--danger) 35%, transparent)),
+    var(--c);
+  box-shadow: inset 0 0 0 3px var(--danger);
+}
+
+/* Lines this drop would clear take on the piece's colour and glow. */
+.cell.filled.will-clear {
+  --c: var(--g);
+  animation: glow 0.8s ease-in-out infinite alternate;
+}
+
+.cell.ghost.will-clear { animation: glow 0.8s ease-in-out infinite alternate; }
+
+@keyframes glow {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.25) saturate(1.1); }
+}
+
+.cell.pop { animation: pop 0.32s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+
+@keyframes pop {
+  0% { transform: scale(0.55); }
+  60% { transform: scale(1.12); }
+  100% { transform: none; }
+}
+
+.cell.clearing {
+  z-index: 1;
+  background: var(--cell-bg);
+  box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.08);
+}
+
+.cell.clearing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  animation: clear 0.36s ease-in both;
+  animation-delay: var(--d, 0ms);
+}
+
+@keyframes clear {
+  0% { transform: none; filter: none; }
+  30% { transform: scale(1.18); filter: brightness(1.9) saturate(0.6); }
+  100% { transform: scale(0) rotate(25deg); opacity: 0; }
+}
+
+.board.over .cell.filled {
+  animation: grey 0.45s ease both;
+  animation-delay: var(--w, 0ms);
+}
+
+@keyframes grey {
+  to { filter: grayscale(1) brightness(0.8); }
+}
+
+.board.nope { animation: nope 0.3s ease; }
+.stage.shake { animation: shake 0.4s ease; }
+
+@keyframes nope {
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+@keyframes shake {
+  15% { transform: translate(-6px, 3px) rotate(-0.6deg); }
+  35% { transform: translate(5px, -4px) rotate(0.5deg); }
+  55% { transform: translate(-4px, 2px); }
+  75% { transform: translate(3px, -1px); }
+}
+
+.fx {
+  position: absolute;
+  left: -60px;
+  top: -60px;
+  width: calc(100% + 120px);
+  height: calc(100% + 120px);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.pops {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.pop-score {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: var(--text-strong);
+  -webkit-text-stroke: 5px var(--surface);
+  paint-order: stroke fill;
+  white-space: nowrap;
+  animation: float-up 1.1s ease-out both;
+}
+
+.pop-score.big {
+  font-size: 1.9rem;
+  color: #fff;
+  -webkit-text-stroke: 6px var(--c);
+}
+
+@keyframes float-up {
+  0% { opacity: 0; transform: translate(-50%, -20%) scale(0.6); }
+  15% { opacity: 1; transform: translate(-50%, -70%) scale(1.1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -210%) scale(1); }
+}
+
+.banner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  animation: banner 1.4s ease both;
+}
+
+.banner span {
+  font-size: calc(2.6rem * var(--k, 1));
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: #fff;
+  -webkit-text-stroke: 9px var(--c);
+  paint-order: stroke fill;
+  text-shadow: 0 6px 0 rgb(0 0 0 / 0.18);
+  white-space: nowrap;
+}
+
+.banner span.cmb { -webkit-text-stroke-color: #ff6b6b; }
+.banner span.hot { -webkit-text-stroke-color: #f03e3e; color: #fff3bf; }
+.banner span.sub { font-size: 1.8rem; }
+
+@keyframes banner {
+  0% { opacity: 0; transform: scale(0.3) rotate(-8deg); }
+  18% { opacity: 1; transform: scale(1.12) rotate(2deg); }
+  28% { transform: scale(1) rotate(0); }
+  78% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.05) translateY(-24px); }
+}
+
+/* ---------- tray */
+
+.tray {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 8px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--board) 22%, transparent);
+}
+
+.slot {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 0.85;
+  border-radius: 14px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 0.15s ease;
+}
+
+.slot.empty { cursor: default; }
+.slot:not(.empty):hover { background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.slot:focus-visible { outline-offset: -3px; }
+.slot.picked { background: var(--highlight); box-shadow: inset 0 0 0 2px var(--accent); }
+
+.slot .piece {
+  position: relative;
+  transition: transform 0.15s ease, opacity 0.2s ease, filter 0.2s ease;
+}
+
+.slot:not(.empty):not(.nofit):hover .piece { transform: scale(1.07); }
+.slot.dragging .piece { opacity: 0.18; }
+
+.slot.nofit { cursor: not-allowed; }
+.slot.nofit .piece {
+  filter: grayscale(1);
+  opacity: 0.38;
+  animation: nofit 0.45s ease;
+}
+
+@keyframes nofit {
+  20%, 60% { transform: translateX(-4px); }
+  40%, 80% { transform: translateX(4px); }
+}
+
+.slot.deal .piece {
+  animation: deal 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+
+@keyframes deal {
+  from { opacity: 0; transform: translateY(26px) scale(0.4); }
+}
+
+/* The piece under the finger or mouse. */
+.piece.drag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 50;
+  pointer-events: none;
+  scale: var(--s, 0.5);
+  transition: scale 0.14s ease-out;
+  filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.28));
+}
+
+.piece.drag.lifted { scale: 1; }
+.piece.drag.return { transition: transform 0.2s ease, scale 0.2s ease; }
+
+/* ---------- result */
+
+.stage .result-card { border-radius: 18px; padding: 16px; }
+.result-card .result-score {
+  font-size: 3.4rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.result-card .result-best { color: var(--text-muted); }
+.result-card .result-best.new { color: #e8590c; font-size: 1.1rem; }
+:root[data-theme="dark"] .result-card .result-best.new { color: #ffa94d; }
+
+.status { font-size: 0.95rem; color: var(--text-muted); min-height: 1.4em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.pop, .cell.clearing::after, .board.over .cell.filled, .slot.deal .piece, .slot.nofit .piece,
+  .stage.shake, .board.nope, .score-box.bump strong, .combo,
+  .cell.filled.will-clear, .cell.ghost.will-clear { animation: none; }
+  .cell.clearing::after { opacity: 0; }
+  .board.over .cell.filled { filter: grayscale(1) brightness(0.8); }
+  .pop-score, .banner { animation: fade 0.9s ease both; }
+  .piece.drag, .piece.drag.return { transition: none; }
+  .slot .piece { transition: none; }
+}
+
+@keyframes fade {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (max-width: 520px) {
+  .board { padding: 7px; gap: 3px; border-radius: 14px; }
+  .tray { gap: 4px; padding: 4px; }
+  .hud-right { flex-direction: column; align-items: flex-end; gap: 6px; }
+  .hud-right .btn { padding: 7px 12px; font-size: 14px; }
+  .score-box { min-width: 0; }
+  .score-box strong { font-size: 2rem; }
+  .banner span { font-size: calc(2.1rem * var(--k, 1)); -webkit-text-stroke-width: 7px; }
+}
