@@ -2,6 +2,9 @@
 
 * { box-sizing: border-box; }
 
+/* `hidden` always wins, even over rules that set display (e.g. .controls label). */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -56,6 +59,7 @@ body {
 
 .header-buttons {
   display: flex;
+  flex: none;
   gap: 8px;
 }
 
@@ -144,6 +148,9 @@ select {
   color: var(--text-strong);
 }
 
+/* An empty status line takes no room, so the help text sits close to the game. */
+.status:empty { display: none; }
+
 .help {
   margin: 0;
   text-align: center;
@@ -151,6 +158,30 @@ select {
   line-height: 1.55;
   color: var(--text-muted);
 }
+
+/* "How to play": the help paragraphs, folded (built by Gamebox.init). */
+.how-to {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.how-to summary {
+  align-self: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.how-to summary::-webkit-details-marker { display: none; }
+.how-to summary::after { content: " ▾"; }
+.how-to[open] summary::after { content: " ▴"; }
+.how-to summary:hover { color: var(--accent); }
+.how-to .help + .help { margin-top: 4px; }
 
 kbd {
   font-family: inherit;
@@ -222,12 +253,205 @@ kbd {
   to   { opacity: 1; transform: none; }
 }
 
+/* Card contents built by Gamebox.showResult. */
+.result-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 24px);
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+}
+
+.result-badge { font-size: 2.2rem; line-height: 1; }
+.result-card .new-best { color: var(--focus); font-weight: 800; }
+.result-card.lose h2 { color: var(--danger); }
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.btn.danger { background: var(--danger); color: #fff; }
+.btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 85%, #000); }
+
+/* ---------- stat pills: Time, Moves, Best, Streak ---------- */
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stat {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.stat[hidden] { display: none; }
+
+.stat strong {
+  font-size: 1.05rem;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat.name { align-items: center; color: var(--text-strong); letter-spacing: 0.04em; }
+
+/* ---------- mode tabs: Daily / Practice ---------- */
+
+.tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.tab {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.tab[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.tab:hover:not([aria-pressed="true"]) { color: var(--text-strong); }
+
+/* A toggle button that is on (Notes, Flag, Mark, Auto-×). */
+.btn.ghost[aria-pressed="true"] {
+  background: var(--highlight);
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+
+/* ---------- header icon buttons (stats, sound) ---------- */
+
+.icon-btn svg { fill: none; }
+
+/* ---------- dialogs (stats, confirm) ---------- */
+
+.gb-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 22px 22px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.3);
+}
+
+.gb-dialog[open] { animation: result-in 0.2s ease both; }
+.gb-dialog::backdrop { background: rgb(0 0 0 / 0.35); backdrop-filter: blur(2px); }
+
+.gb-dialog h2 { margin: 0 0 10px; font-size: 1.3rem; color: var(--text-strong); }
+.gb-dialog > p { margin: 0 0 6px; line-height: 1.5; }
+
+.gb-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.gb-stats { display: flex; flex-direction: column; gap: 16px; }
+.gb-stats section { display: flex; flex-direction: column; gap: 8px; }
+
+.gb-stats h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.gb-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+  gap: 6px;
+}
+
+.gb-stat-grid div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+  border-radius: 10px;
+  background: var(--highlight);
+}
+
+.gb-stat-grid strong {
+  font-size: 1.3rem;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.gb-stat-grid span { font-size: 11px; font-weight: 700; color: var(--text-muted); text-align: center; }
+.gb-share { align-self: flex-start; }
+.gb-reset { align-self: flex-start; font-size: 13px; padding: 7px 12px; }
+.gb-empty { margin: 0; color: var(--text-muted); }
+
+/* ---------- toast ---------- */
+
+.gb-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--text-strong);
+  color: var(--bg);
+  font-weight: 700;
+  font-size: 14px;
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+
+.gb-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
 @media (prefers-reduced-motion: reduce) {
   .result-card { animation: none; }
+  .gb-dialog[open] { animation: none; }
+  .gb-toast { transition: none; }
   .theme-toggle:hover { transform: none; }
 }
 
 @media (max-width: 520px) {
   body { padding: 18px 12px 36px; }
   .container { gap: 14px; }
+  .header-buttons { gap: 6px; }
+  .header-buttons .theme-toggle { width: 36px; height: 36px; }
+  .header-buttons .theme-toggle svg { width: 18px; height: 18px; }
 }
