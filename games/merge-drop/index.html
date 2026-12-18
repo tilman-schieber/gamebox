@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Plopnova</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -19,11 +20,19 @@
       <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
-    <div class="controls hud">
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="free" aria-pressed="true">Free play</button>
+      </div>
+      <button id="new-game" class="btn" type="button" title="New game (N)">New game</button>
+    </div>
+
+    <div class="stats hud">
+      <p class="stat name" id="mode-name" hidden>Daily</p>
       <p class="stat">Score <strong id="score">0</strong></p>
       <p class="stat">Best <strong id="best">0</strong></p>
-      <p class="stat next-stat">Next <canvas id="next" width="44" height="44" aria-label="Next piece"></canvas></p>
-      <button id="new-game" class="btn" type="button" aria-label="New game" title="New game (N)"><span class="wide">New game</span><svg class="narrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></svg></button>
+      <p class="stat next-stat" title="Next piece"><span class="wide">Next</span> <canvas id="next" width="44" height="44" aria-label="Next piece"></canvas></p>
     </div>
 
     <div class="play">
@@ -33,7 +42,7 @@
       </div>
       <canvas id="ladder" class="ladder" aria-label="All the kinds of bodies, smallest to biggest"></canvas>
     </div>
-    <p class="help">Aim with the mouse, a finger or <kbd>←</kbd> <kbd>→</kbd>; click, tap or <kbd>Space</kbd> to drop. Two of a kind that touch fuse into something bigger. Keep the pile under the dashed line.</p>
+    <p class="help">Aim with the mouse, a finger or <kbd>←</kbd> <kbd>→</kbd>; click, tap or <kbd>Space</kbd> to drop. Two of a kind that touch fuse into something bigger. Keep the pile under the dashed line. <kbd>N</kbd> starts a new game. The daily drops the same pieces for everyone, one jar a day.</p>
   </main>
 
   <script src="merge-drop.js"></script>

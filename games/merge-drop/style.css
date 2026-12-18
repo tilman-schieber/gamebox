@@ -7,6 +7,9 @@
   --md-floor: rgba(143, 110, 190, 0.22);
   --md-ink: #2b2140;
   --md-glass: #d9ccef;
+  --md-guide: rgba(43, 33, 64, 0.34);
+  --md-guide-ring: rgba(43, 33, 64, 0.24);
+  --md-bump: #a64fe6;
 }
 
 :root[data-theme="dark"] {
@@ -16,6 +19,10 @@
   --md-floor: rgba(190, 150, 255, 0.22);
   --md-ink: #0e0b1c;
   --md-glass: #4a3f66;
+  /* The dark ink vanishes on the night sky: the guide is drawn light instead. */
+  --md-guide: rgba(255, 255, 255, 0.62);
+  --md-guide-ring: rgba(255, 255, 255, 0.42);
+  --md-bump: #d9a6ff;
 }
 
 .container { max-width: 560px; gap: 14px; }
@@ -27,46 +34,21 @@
   color: transparent;
 }
 
-.hud { align-items: center; gap: 8px; }
-.hud .btn { margin-left: auto; }
-.hud .narrow { display: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.hud { align-items: center; }
 
-.stat {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
+/* The Next pill holds a small canvas instead of a number. */
+.next-stat { padding-top: 2px; padding-bottom: 2px; padding-right: 4px; align-items: center; }
+.next-stat canvas { width: 36px; height: 36px; }
 
-.stat strong {
-  display: inline-block;
-  min-width: 2ch;
-  font-size: 1.2rem;
-  letter-spacing: normal;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
-
+/* inline-block so the score can swell when it changes */
+.hud .stat strong { display: inline-block; min-width: 2ch; }
 .stat strong.bump { animation: bump 0.32s ease; }
 
 @keyframes bump {
   0% { transform: scale(1); }
-  35% { transform: scale(1.35); color: #c46bff; }
+  35% { transform: scale(1.35); color: var(--md-bump); }
   100% { transform: scale(1); }
 }
-
-.next-stat { padding-right: 4px; }
-.next-stat canvas { width: 36px; height: 36px; }
 
 .play {
   display: flex;
@@ -97,17 +79,6 @@
 
 .ladder { display: block; height: 44px; }
 
-.result-card { padding: 20px; }
-.result-card h2 { font-size: 2.1rem; }
-.result-card .result-score {
-  font-size: 1.6rem;
-  font-weight: 800;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
-.result-card .result-best { color: var(--text-muted); }
-.result-card.new-best .result-best { color: #c46bff; font-weight: 800; }
-.result-card .result-extra { font-size: 0.9rem; color: var(--text-muted); }
 .result-art { width: 90px; height: 90px; animation: float 2.4s ease-in-out infinite; }
 
 @keyframes float {
@@ -120,11 +91,9 @@
   .result-art { animation: none; }
 }
 
+/* Four pills on one row on a phone: drop the words the pictures make clear. */
 @media (max-width: 520px) {
-  .hud { gap: 6px; }
-  .stat { padding: 0 9px; gap: 6px; font-size: 10px; }
-  .stat strong { font-size: 1.05rem; }
-  .hud .btn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
   .hud .wide { display: none; }
-  .hud .narrow { display: block; }
+  .hud .stat { padding-left: 10px; padding-right: 10px; }
+  .next-stat { padding-right: 4px; }
 }

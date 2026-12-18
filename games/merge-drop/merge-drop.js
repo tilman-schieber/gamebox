@@ -332,6 +332,35 @@
       return m;
     },
 
+    /**
+     * Wrap a PRNG so the number of draws is known. The daily queue comes from
+     * the date's seed; a resumed jar replays the seed and skips as many draws.
+     */
+    counted(rng, skip = 0) {
+      let n = 0;
+      const f = () => { n++; return rng(); };
+      while (n < skip) f();
+      f.count = () => n;
+      return f;
+    },
+
+    /** Plain data of a jar, for saving: everything but the random source. */
+    snapshot(state) {
+      const data = Object.assign({}, state);
+      delete data.rng;
+      return JSON.parse(JSON.stringify(data));
+    },
+
+    /** A jar from saved data, drawing future pieces from rng. */
+    restore(data, rng) {
+      return Object.assign(JSON.parse(JSON.stringify(data)), { rng });
+    },
+
+    /** Share line of a finished daily. */
+    shareText(day, score, streak = 0) {
+      return `Plopnova #${day} 🪐 ${score}` + (streak > 1 ? ` 🔥${streak}` : '');
+    },
+
     /** The y where a piece of radius r dropped at x would first touch something. */
     landingY(state, x, r) {
       let y = state.height - r;
@@ -351,28 +380,47 @@
 
   // ---------- browser UI
 
-  const BEST_KEY = 'merge-drop-best';
-  const SEEN_KEY = 'merge-drop-seen';
+  const store = Gamebox.init({
+    id: 'merge-drop',
+    title: 'Plopnova',
+    metric: { label: 'Best score', better: 'high', noWins: true, format: String },
+    modes: { free: 'Free play', daily: 'Daily' },
+    daily: true,
+    onReset: () => { storedBest = 0; showScores(); },
+  });
+
   const STEP = 1 / 60;
   const AIM_SPEED = 330; // world units per second with the arrow keys
+  const SAVE_EVERY = 2;  // seconds of play between saves of the jar
 
-  const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = Gamebox.reducedMotion;
 
+  const $ = (id) => document.getElementById(id);
   const els = {
-    stage: document.getElementById('stage'),
-    canvas: document.getElementById('jar'),
-    score: document.getElementById('score'),
-    best: document.getElementById('best'),
-    next: document.getElementById('next'),
-    ladder: document.getElementById('ladder'),
-    newGame: document.getElementById('new-game'),
-    result: document.getElementById('result'),
+    stage: $('stage'),
+    canvas: $('jar'),
+    score: $('score'),
+    best: $('best'),
+    name: $('mode-name'),
+    next: $('next'),
+    ladder: $('ladder'),
+    newGame: $('new-game'),
+    result: $('result'),
+    tabs: [...document.querySelectorAll('.tab')],
   };
   const ctx = els.canvas.getContext('2d');
   const nextCtx = els.next.getContext('2d');
   const ladderCtx = els.ladder.getContext('2d');
 
   let game;
+  let mode = 'free';
+  let dailyKey = null;
+  let rng = Math.random;
+  let ended = false;      // the game is over and recorded
+  let ending = null;      // what the result card shows, kept for a finished daily
+  let storedBest = 0;
+  let hideResult = null;
+  let sinceSave = 0;
   let aimX = WIDTH / 2;
   let held = 0; // grows 0 -> 1 when a new piece appears at the top
   let particles = [];
@@ -383,7 +431,6 @@
   let flash = 0;
   let overT = 0;
   let resultShown = false;
-  let newBest = false;
   let keys = { left: false, right: false };
   let pointerDown = false;
   let scale = 1;
@@ -397,19 +444,43 @@
     stars.push({ x: Math.random() * WIDTH, y: Math.random() * HEIGHT, r: 0.6 + Math.random() * 1.4, p: Math.random() * 6.28 });
   }
 
-  function load(key) {
-    try { return localStorage.getItem(key); } catch { return null; }
-  }
-  function save(key, value) {
-    try { localStorage.setItem(key, value); } catch { /* storage unavailable: not kept */ }
-  }
-  function loadBest() {
-    const v = parseInt(load(BEST_KEY), 10);
-    return Number.isFinite(v) ? v : 0;
-  }
+  // ---------- storage
+
+  // Old keys: the best score becomes the free-play best in the stats, once;
+  // the kinds seen so far move into the store.
+  (function migrate() {
+    const raw = Gamebox.readRaw('merge-drop-best');
+    if (raw != null) {
+      const old = parseInt(raw, 10) || 0;
+      if (old > 0) {
+        const st = store.get('stats') || Gamebox.emptyStats();
+        st.modes = st.modes || {};
+        const m = Object.assign({ played: 0, won: 0, streak: 0, maxStreak: 0, best: null, total: 0, last: null }, st.modes.free);
+        if (m.best == null || old > m.best) m.best = old;
+        st.modes.free = m;
+        store.set('stats', st);
+      }
+      Gamebox.removeRaw('merge-drop-best');
+    }
+    store.migrate('merge-drop-seen', 'seen', (v) => parseInt(v, 10) || 0);
+  })();
+
   function loadSeen() {
-    const v = parseInt(load(SEEN_KEY), 10);
+    const v = Number(store.get('seen', 0));
     return Number.isFinite(v) ? Math.min(v, MAX_TIER) : 0;
+  }
+
+  /** Keep the jar so a reload carries on where the player left off. */
+  function saveGame() {
+    if (!game) return;
+    sinceSave = 0;
+    if (mode === 'daily') {
+      store.set('daily', { date: dailyKey, jar: MergeDrop.snapshot(game), draws: rng.count(), done: ended, ending });
+    } else if (ended || !game.drops) {
+      store.remove('game');
+    } else {
+      store.set('game', { jar: MergeDrop.snapshot(game) });
+    }
   }
 
   function readColors() {
@@ -419,6 +490,7 @@
       skyTop: v('--md-sky-top'), skyBottom: v('--md-sky-bottom'), star: v('--md-star'),
       floor: v('--md-floor'), danger: v('--danger'), text: v('--text-strong'), muted: v('--text-muted'),
       ink: v('--md-ink'), line: v('--line'), surface: v('--surface'),
+      guide: v('--md-guide'), guideRing: v('--md-guide-ring'),
     };
   }
 
@@ -693,6 +765,7 @@
         if (ev.tier >= 8) flash = 0.35;
         bumpScore();
         markSeen(ev.tier);
+        Gamebox.sound('merge');
       } else if (ev.type === 'supernova') {
         burst(ev.x, ev.y, MAX_TIER, 90, 520);
         burst(ev.x, ev.y, 9, 50, 380);
@@ -702,23 +775,28 @@
         shake = 14;
         flash = 0.8;
         bumpScore();
+        Gamebox.sound('clear');
       } else if (ev.type === 'over') {
         overT = 0;
-        const best = loadBest();
-        newBest = game.score > best;
-        if (newBest) save(BEST_KEY, String(game.score));
         shake = Math.max(shake, 6);
+        finish();
       }
     }
   }
 
   function markSeen(tier) {
-    if (tier > loadSeen()) save(SEEN_KEY, String(tier));
+    if (tier > loadSeen()) store.set('seen', tier);
     drawLadder();
   }
 
-  function bumpScore() {
+  /** Score and the best so far, which includes the game being played. */
+  function showScores() {
     els.score.textContent = game.score;
+    els.best.textContent = Math.max(storedBest, game.score);
+  }
+
+  function bumpScore() {
+    showScores();
     els.score.classList.remove('bump');
     void els.score.offsetWidth;
     els.score.classList.add('bump');
@@ -777,8 +855,8 @@
     const canShow = !game.over && game.cooldown <= 0;
     if (canShow) {
       const ly = MergeDrop.landingY(game, ax, ht.r);
-      c.strokeStyle = hexA(colors.ink, 0.28);
-      c.lineWidth = 2;
+      c.strokeStyle = colors.guide;
+      c.lineWidth = 2.5;
       c.setLineDash([2, 8]);
       c.lineCap = 'round';
       c.beginPath();
@@ -786,7 +864,7 @@
       c.lineTo(ax, ly);
       c.stroke();
       c.setLineDash([]);
-      c.strokeStyle = hexA(colors.ink, 0.22);
+      c.strokeStyle = colors.guideRing;
       c.beginPath();
       c.arc(ax, ly, ht.r, 0, Math.PI * 2);
       c.stroke();
@@ -977,11 +1055,15 @@
     flash = Math.max(0, flash - dt * 1.6);
     if (game.over) {
       overT += dt;
-      if (overT > 0.7 && !resultShown) showResult();
+    } else if (game.drops) {
+      sinceSave += dt;
+      if (sinceSave > SAVE_EVERY) saveGame();
     }
   }
 
   function frame(now) {
+    // The jar stands still while the tab is hidden; no catching up afterwards.
+    if (document.hidden) { lastFrame = 0; requestAnimationFrame(frame); return; }
     const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : STEP;
     lastFrame = now;
     acc += dt;
@@ -1006,45 +1088,77 @@
     b.sqv = 0;
     held = 0;
     drawNext();
+    Gamebox.sound('place');
+    saveGame();
   }
 
-  function showResult() {
+  /** The daily streak the stats will show once this daily is recorded. */
+  function streakAfter(value) {
+    const r = { mode: 'daily', won: true, value, better: 'high', daily: dailyKey };
+    return Gamebox.currentDailyStreak(Gamebox.applyResult(Gamebox.loadStats(), r).stats, dailyKey);
+  }
+
+  /** The jar overflowed: record the game and show the card a moment later. */
+  function finish() {
+    if (ended) return;
+    ended = true;
+    let r;
+    if (mode === 'daily') {
+      const text = MergeDrop.shareText(Gamebox.dayNumber(dailyKey), game.score, streakAfter(game.score));
+      // A finished daily counts as played and keeps the streak going.
+      r = Gamebox.record({ mode: 'daily', won: true, value: game.score, daily: dailyKey, text });
+      ending = { text };
+    } else {
+      r = Gamebox.record({ mode: 'free', won: false, value: game.score });
+      ending = {};
+    }
+    Object.assign(ending, {
+      score: game.score, best: r.best, newBest: r.newBest, maxTier: game.maxTier, combo: Math.max(1, game.bestCombo),
+    });
+    storedBest = Gamebox.best(mode) || 0;
+    showScores();
+    saveGame();
+    Gamebox.sound('lose');
+    showEnd(700);
+  }
+
+  function showEnd(delay) {
+    const e = ending;
+    const daily = mode === 'daily';
     resultShown = true;
-    const best = loadBest();
-    const card = els.result;
-    card.innerHTML = '';
-    const h = document.createElement('h2');
-    h.textContent = 'Jar overflow!';
-    const p = document.createElement('p');
-    p.className = 'result-score';
-    p.textContent = `${game.score} points`;
-    const p2 = document.createElement('p');
-    p2.className = 'result-best';
-    p2.textContent = newBest ? 'New best score!' : `Best ${best}`;
-    const p3 = document.createElement('p');
-    p3.className = 'result-extra';
-    p3.textContent = `Biggest: ${TIERS[game.maxTier].name} · Best combo ×${Math.max(1, game.bestCombo)}`;
     const art = document.createElement('canvas');
     art.className = 'result-art';
     art.width = 90 * dpr;
     art.height = 90 * dpr;
     const ac = art.getContext('2d');
     ac.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawBody(ac, game.maxTier, 45, 45, 30, { mood: 'joy' });
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn';
-    btn.textContent = 'Play again';
-    btn.addEventListener('click', newGame);
-    card.append(art, h, p, p2, p3, btn);
-    card.hidden = false;
-    if (newBest) card.classList.add('new-best');
-    els.best.textContent = loadBest();
-    btn.focus({ preventScroll: true });
+    drawBody(ac, e.maxTier, 45, 45, 30, { mood: 'joy' });
+    if (hideResult) hideResult();
+    hideResult = Gamebox.showResult(els.result, {
+      title: 'Jar overflow!',
+      lines: [
+        `${e.score} points`,
+        e.newBest || e.best === e.score ? null : `Best ${e.best}`,
+        `Biggest: ${TIERS[e.maxTier].name} · Best combo ×${e.combo}`,
+        daily ? `Daily #${Gamebox.dayNumber(dailyKey)} is done. A new jar comes tomorrow.` : null,
+      ],
+      newBest: e.newBest,
+      newBestText: 'New best score!',
+      content: art,
+      share: daily ? e.text : null,
+      actions: daily
+        ? [{ label: 'Free play', primary: true, onClick: () => setMode('free') }]
+        : [{ label: 'New game', primary: true, onClick: startFree }],
+      delay,
+    });
+    // The art sits above the title, like a badge.
+    const inner = els.result.querySelector('.result-inner');
+    inner.prepend(art);
   }
 
-  function newGame() {
-    game = MergeDrop.create();
+  /** Set up a jar: a fresh one, or one restored from a save. */
+  function begin(jar, opts = {}) {
+    game = jar;
     particles = [];
     rings = [];
     popups = [];
@@ -1052,15 +1166,74 @@
     shake = 0;
     flash = 0;
     held = 0;
+    overT = 0;
     resultShown = false;
-    newBest = false;
-    els.result.hidden = true;
-    els.result.classList.remove('new-best');
-    if (typeof window.__mergeDropSetup === 'function') window.__mergeDropSetup(game, MergeDrop);
-    els.score.textContent = game.score;
-    els.best.textContent = loadBest();
+    ended = !!opts.ended;
+    ending = opts.ending || null;
+    if (hideResult) hideResult();
+    hideResult = null;
+    storedBest = Gamebox.best(mode) || 0;
+    showScores();
     drawNext();
     drawLadder();
+    if (ended && ending) showEnd(0);
+  }
+
+  function startFree() {
+    rng = Math.random;
+    begin(MergeDrop.create({ rng }));
+    saveGame();
+  }
+
+  function loadFree() {
+    rng = Math.random;
+    const saved = store.get('game');
+    if (saved && saved.jar && !saved.jar.over) begin(MergeDrop.restore(saved.jar, rng));
+    else startFree();
+  }
+
+  /** Today's daily: the same queue of pieces for everyone, one jar a day. */
+  function loadDaily() {
+    dailyKey = Gamebox.today();
+    const seed = Gamebox.dailySeed('merge-drop', dailyKey);
+    const saved = store.get('daily');
+    if (saved && saved.date === dailyKey && saved.jar) {
+      rng = MergeDrop.counted(Gamebox.rng(seed), saved.draws || 0);
+      begin(MergeDrop.restore(saved.jar, rng), { ended: saved.done, ending: saved.ending });
+    } else {
+      rng = MergeDrop.counted(Gamebox.rng(seed));
+      begin(MergeDrop.create({ rng }));
+      saveGame();
+    }
+  }
+
+  /** A started free-play jar the player walks away from still counts. */
+  function abandon() {
+    if (mode !== 'free' || ended || !game.drops) return;
+    Gamebox.record({ mode: 'free', won: false, value: game.score });
+    ended = true;
+    store.remove('game');
+  }
+
+  async function requestNewGame() {
+    if (mode === 'daily') return;
+    if (game.drops && !ended) {
+      const ok = await Gamebox.confirm({ title: 'Start a new game?', message: 'Your current game will be lost.', ok: 'New game' });
+      if (!ok) return;
+    }
+    abandon();
+    startFree();
+  }
+
+  function setMode(m) {
+    if (game && !ended) saveGame();
+    mode = m;
+    store.set('mode', m);
+    for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
+    els.newGame.hidden = m === 'daily';
+    els.name.hidden = m !== 'daily';
+    els.name.innerHTML = `<span class="wide">Daily </span>#${Gamebox.dayNumber()}`;
+    if (m === 'daily') loadDaily(); else loadFree();
   }
 
   // ---------- input
@@ -1071,7 +1244,7 @@
   }
 
   els.canvas.addEventListener('pointerdown', (e) => {
-    if (game.over) return;
+    if (game.over || Gamebox.modalOpen()) return;
     pointerDown = true;
     aimFromEvent(e);
     try { els.canvas.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
@@ -1089,7 +1262,7 @@
   els.canvas.addEventListener('pointercancel', () => { pointerDown = false; });
 
   document.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (Gamebox.ignoreKey(e)) return;
     if (e.target.closest && e.target.closest('button, select, input, a')) {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     }
@@ -1098,8 +1271,8 @@
     else if (k === 'ArrowRight' || k === 'd' || k === 'D') { keys.right = true; e.preventDefault(); }
     else if (k === ' ' || k === 'Enter' || k === 'ArrowDown' || k === 's' || k === 'S') {
       e.preventDefault();
-      if (game.over) { if (resultShown) newGame(); } else if (!e.repeat) dropNow();
-    } else if (k === 'n' || k === 'N') newGame();
+      if (game.over) { if (resultShown && mode === 'free') startFree(); } else if (!e.repeat) dropNow();
+    } else if (k === 'n' || k === 'N') requestNewGame();
   });
   document.addEventListener('keyup', (e) => {
     if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
@@ -1107,17 +1280,26 @@
   });
   window.addEventListener('blur', () => { keys.left = keys.right = false; });
 
-  els.newGame.addEventListener('click', () => {
-    newGame();
+  els.newGame.addEventListener('click', async () => {
+    await requestNewGame();
     els.newGame.blur();
   });
+  for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { keys.left = keys.right = false; pointerDown = false; if (!ended) saveGame(); return; }
+    // A new day while the finished daily is open: bring in the new jar.
+    if (mode === 'daily' && Gamebox.today() !== dailyKey && (ended || !game.drops)) setMode('daily');
+  });
+  window.addEventListener('pagehide', () => { if (!ended) saveGame(); });
   window.addEventListener('resize', fit);
   new MutationObserver(() => { readColors(); drawLadder(); }).observe(document.documentElement, {
     attributes: true, attributeFilter: ['data-theme'],
   });
 
   readColors();
-  newGame();
   fit();
+  const wanted = Gamebox.param('mode');
+  setMode(wanted === 'daily' || wanted === 'free' ? wanted : store.get('mode') === 'daily' ? 'daily' : 'free');
   requestAnimationFrame(frame);
 })();
