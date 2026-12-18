@@ -20,27 +20,13 @@
 
   // ---------- small helpers
 
-  /** Deterministic PRNG (mulberry32) returning floats in [0, 1). */
-  function rng(seed) {
-    let a = seed >>> 0;
-    return function () {
-      a = (a + 0x6d2b79f5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
+  // The shared module: a global in the browser, required in Node tests.
+  const GB = typeof Gamebox !== 'undefined' ? Gamebox : require('../shared/gamebox.js');
 
-  /** FNV-1a hash of a string to an unsigned 32-bit int. */
-  function hashString(str) {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    return h >>> 0;
-  }
+  // Same mulberry32 and FNV-1a as before the shared module existed, so seeds
+  // (and with them every daily puzzle) are unchanged.
+  const rng = GB.rng;
+  const hashString = GB.hash;
 
   function shuffle(arr, rand) {
     for (let i = arr.length - 1; i > 0; i--) {
@@ -481,48 +467,70 @@
 
   // ---------- daily
 
-  /** Local calendar date as YYYY-MM-DD. */
-  function dateKey(date = new Date()) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
+  function dailySize(key) { return DAILY_SIZES[GB.weekday(key)]; }
 
-  function dailySize(key) {
-    const [y, m, d] = key.split('-').map(Number);
-    return DAILY_SIZES[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
-  }
-
+  // Crowns' own seed (it predates Gamebox.dailySeed): keeps every past daily the same.
   function dailySeed(key) { return hashString(`crowns-daily-${key}`); }
 
   function daily(key) { return { ...generate(dailySize(key), dailySeed(key)), daily: key }; }
 
-  function previousDay(key) {
-    const [y, m, d] = key.split('-').map(Number);
-    const t = new Date(Date.UTC(y, m - 1, d - 1));
-    return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+  /** One-line result to share: "Crowns #352 👑 2:41 · 1 hint 🔥4". */
+  function shareText(key, secs, hints, streak) {
+    let t = `Crowns #${GB.dayNumber(key)} 👑 ${GB.formatTime(secs)}`;
+    if (hints) t += ` · ${hints} ${hints === 1 ? 'hint' : 'hints'}`;
+    if (streak) t += ` 🔥${streak}`;
+    return t;
   }
 
-  /** Running number of the daily puzzle: 2026-01-01 is #1. */
-  function dayNumber(key) {
-    const [y, m, d] = key.split('-').map(Number);
-    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2026, 0, 1)) / 86400000) + 1;
+  /**
+   * The `count` dailies before `today`, newest first, for the archive:
+   * { key, number, n, solved, value }. A day counts as solved if its daily was
+   * won (stats) or it was played from the archive (`played`: { [key]: secs }).
+   */
+  function archiveDays(today, count, stats, played) {
+    const days = (stats && stats.daily && stats.daily.days) || {};
+    const out = [];
+    for (let k = 1; k <= count; k++) {
+      const key = GB.addDays(today, -k);
+      if (GB.dayNumber(key) < 1) break;
+      const d = days[key];
+      const a = played && played[key];
+      const value = d && d.won ? d.value : a != null ? a : null;
+      out.push({ key, number: GB.dayNumber(key), n: dailySize(key), solved: !!((d && d.won) || a != null), value });
+    }
+    return out;
   }
 
-  /** Streak after solving the daily of `today`, given the stored { last, streak }. */
-  function nextStreak(prev, today) {
-    const last = prev && prev.last;
-    const streak = (prev && prev.streak) || 0;
-    if (last === today) return { last, streak };
-    if (last === previousDay(today)) return { last: today, streak: streak + 1 };
-    return { last: today, streak: 1 };
-  }
-
-  /** The streak to show today: it is still alive if the last solve was today or yesterday. */
-  function currentStreak(prev, today) {
-    if (!prev || !prev.last) return 0;
-    return prev.last === today || prev.last === previousDay(today) ? prev.streak || 0 : 0;
+  /**
+   * Fold the pre-Gamebox storage into a stats object (returns a new one).
+   * bests: { [n]: secs } — these were shared by daily and practice, so they
+   * become the practice bests per size. streak: old { last, streak }.
+   * progress: old daily progress; a solved one becomes that day's result.
+   */
+  function foldOldStats(stats, bests, streak, progress) {
+    const s = stats ? JSON.parse(JSON.stringify(stats)) : { modes: {}, daily: null };
+    if (!s.modes) s.modes = {};
+    for (const [n, v] of Object.entries(bests || {})) {
+      const m = Object.assign({ played: 0, won: 0, streak: 0, maxStreak: 0, best: null, total: 0, last: null }, s.modes[n]);
+      if (m.best == null || v < m.best) m.best = v;
+      s.modes[n] = m;
+    }
+    const solved = progress && progress.done && progress.key;
+    if ((streak && streak.last) || solved) {
+      const d = Object.assign({ last: null, streak: 0, maxStreak: 0, played: 0, won: 0, days: {} }, s.daily);
+      if (streak && streak.last && (!d.last || streak.last > d.last)) {
+        d.last = streak.last;
+        d.streak = streak.streak || 0;
+      }
+      d.maxStreak = Math.max(d.maxStreak, (streak && streak.streak) || 0);
+      if (solved && !d.days[progress.key]) {
+        d.days[progress.key] = { won: true, value: Math.max(1, Math.round(progress.elapsed || 0)), text: null };
+        d.played += 1;
+        d.won += 1;
+      }
+      s.daily = d;
+    }
+    return s;
   }
 
   // ---------- play
@@ -601,19 +609,13 @@
     return null;
   }
 
-  function formatTime(secs) {
-    const s = Math.max(0, Math.floor(secs));
-    const m = Math.floor(s / 60);
-    return `${m}:${String(s % 60).padStart(2, '0')}`;
-  }
-
   const Crowns = {
     EMPTY, CROSS, CROWN, SIZES, COLOR_NAMES, DAILY_SIZES,
     rng, hashString, neighbors, units, unitName, ruledOut,
     countSolutions, sweep, context, deduce, solveLogically,
     randomSolution, growRegions, otherSolution, repair, generate,
-    dateKey, dailySize, dailySeed, daily, dayNumber, previousDay, nextStreak, currentStreak,
-    cycle, crowns, conflicts, isSolved, blocked, hint, formatTime,
+    dailySize, dailySeed, daily, shareText, archiveDays, foldOldStats,
+    cycle, crowns, conflicts, isSolved, blocked, hint,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Crowns;
@@ -624,17 +626,28 @@
   // Browser UI
   // ======================================================================
 
+  const fmt = Gamebox.formatTime;
+  const store = Gamebox.init({
+    id: 'crowns',
+    title: 'Crowns',
+    metric: { label: 'Best time', better: 'low', format: fmt },
+    // Stats modes: "daily", and one per practice size ("8" -> "8×8").
+    modes: (id) => (id === 'daily' ? 'Daily' : `${id}×${id}`),
+    daily: true,
+  });
+
   const $ = (id) => document.getElementById(id);
   const els = {
     board: $('board'), wrap: $('board-wrap'), fx: $('fx'), result: $('result'),
     size: $('size'), sizeLabel: $('size-label'), newGame: $('new-game'), autoX: $('auto-x'),
+    archive: $('archive'),
     name: $('puzzle-name'), time: $('time'), count: $('count'),
     best: $('best'), bestStat: $('best-stat'), streak: $('streak'), streakStat: $('streak-stat'),
     undo: $('undo'), clear: $('clear'), hint: $('hint'), status: $('status'),
     tabs: [...document.querySelectorAll('.tab')],
   };
 
-  const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduceMotion = Gamebox.reducedMotion;
   const SVG_CROWN = '<svg class="crown" viewBox="0 0 100 100" aria-hidden="true">' +
     '<path class="body" d="M16 70 L10 32 L33 50 L50 18 L67 50 L90 32 L84 70 Z"/>' +
     '<path class="shine" d="M24 60 L21 44"/>' +
@@ -649,56 +662,63 @@
   let shown = []; // what each cell currently displays, to animate only changes
   let cellEls = [];
   let history = [];
-  let mode = 'daily';
+  let mode = 'daily'; // 'daily' | 'practice' | 'archive' (a past daily)
   let autoX = true;
   let focus = 0;
-  let startedAt = 0;
-  let elapsed = 0; // seconds banked before startedAt
-  let ticker = null;
   let finished = false;
   let hintsUsed = 0;
   let pendingHint = null;
-  let resultTimer = null;
-  let today = Crowns.dateKey();
+  let hideResult = null;
+
+  const clock = Gamebox.timer((secs) => { els.time.textContent = fmt(secs); });
 
   // ---------- storage
 
-  function load(key) {
-    try { return localStorage.getItem(key); } catch (_) { return null; }
-  }
-  function save(key, value) {
-    try { localStorage.setItem(key, value); } catch (_) { /* storage unavailable */ }
-  }
-  function loadJSON(key) {
-    try { return JSON.parse(load(key)); } catch (_) { return null; }
-  }
-  function bestKey(n) { return `crowns-best-${n}`; }
-  function loadBest(n) {
-    const v = parseInt(load(bestKey(n)), 10);
-    return Number.isFinite(v) ? v : null;
+  /** Move the pre-Gamebox keys over once so nobody loses a streak or a best. */
+  function migrate() {
+    store.migrate('crowns-mode', 'mode', (raw) => raw);
+    store.migrate('crowns-size', 'size', Number);
+    store.migrate('crowns-autox', 'autoX', (raw) => raw !== '0');
+    store.migrate('crowns-daily-progress', 'daily-progress');
+    const bests = {};
+    let found = false;
+    for (const n of SIZES) {
+      const raw = Gamebox.readRaw(`crowns-best-${n}`);
+      if (raw == null) continue;
+      found = true;
+      const v = parseInt(raw, 10);
+      if (Number.isFinite(v)) bests[n] = v;
+    }
+    const rawStreak = Gamebox.readRaw('crowns-streak');
+    if (!found && rawStreak == null) return;
+    let streak = null;
+    try { streak = JSON.parse(rawStreak); } catch (_) { /* unreadable: start afresh */ }
+    store.set('stats', Crowns.foldOldStats(store.get('stats'), bests, streak, store.get('daily-progress')));
+    for (const n of SIZES) Gamebox.removeRaw(`crowns-best-${n}`);
+    Gamebox.removeRaw('crowns-streak');
   }
 
-  function saveDaily() {
-    if (mode !== 'daily' || !puzzle) return;
-    save('crowns-daily-progress', JSON.stringify({ key: puzzle.daily, marks, elapsed: seconds(), done: finished, hints: hintsUsed }));
+  /** Each mode keeps its own puzzle in progress, so switching never loses one. */
+  function saveProgress() {
+    if (!puzzle) return;
+    const data = {
+      marks,
+      elapsed: Math.round(clock.seconds() * 10) / 10,
+      hints: hintsUsed,
+      done: finished,
+      history: history.slice(-100),
+    };
+    if (puzzle.daily) data.key = puzzle.daily;
+    else { data.n = puzzle.n; data.seed = puzzle.seed; }
+    store.set(`${mode}-progress`, data);
   }
 
-  // ---------- timer
+  /** Started and not finished: leaving it needs a confirm (practice only, the rest resume). */
+  function inProgress() {
+    return !finished && (hintsUsed > 0 || marks.some((m) => m !== EMPTY));
+  }
 
-  function seconds() {
-    return ticker ? elapsed + (Date.now() - startedAt) / 1000 : elapsed;
-  }
-  function startTimer() {
-    if (ticker || finished) return;
-    startedAt = Date.now();
-    ticker = setInterval(renderTime, 250);
-  }
-  function stopTimer() {
-    if (ticker) elapsed += (Date.now() - startedAt) / 1000;
-    clearInterval(ticker);
-    ticker = null;
-  }
-  function renderTime() { els.time.textContent = Crowns.formatTime(seconds()); }
+  function statsMode() { return mode === 'daily' ? 'daily' : String(puzzle.n); }
 
   // ---------- board
 
@@ -782,7 +802,7 @@
     els.undo.disabled = history.length === 0 || finished;
     els.clear.disabled = finished;
     els.hint.disabled = finished;
-    renderTime();
+    els.time.textContent = fmt(clock.seconds());
     renderMeta();
   }
 
@@ -795,18 +815,14 @@
 
   function renderMeta() {
     const n = puzzle.n;
-    const best = loadBest(n);
-    els.bestStat.hidden = best === null;
-    if (best !== null) els.best.textContent = Crowns.formatTime(best);
-    if (mode === 'daily') {
-      const streak = Crowns.currentStreak(loadJSON('crowns-streak'), today);
-      els.streakStat.hidden = streak === 0;
-      els.streak.textContent = `${streak} ${streak === 1 ? 'day' : 'days'}`;
-      els.name.textContent = `Daily #${Crowns.dayNumber(puzzle.daily)}`;
-    } else {
-      els.streakStat.hidden = true;
-      els.name.textContent = `Practice ${n}×${n}`;
-    }
+    const best = mode === 'archive' ? null : Gamebox.best(statsMode());
+    els.bestStat.hidden = best == null;
+    if (best != null) els.best.textContent = fmt(best);
+    const streak = mode === 'daily' ? Gamebox.currentDailyStreak(Gamebox.loadStats()) : 0;
+    els.streakStat.hidden = streak === 0;
+    els.streak.textContent = `${streak} ${streak === 1 ? 'day' : 'days'}`;
+    if (mode === 'practice') els.name.textContent = `Practice ${n}×${n}`;
+    else els.name.textContent = `${mode === 'archive' ? 'Archive' : 'Daily'} #${Gamebox.dayNumber(puzzle.daily)}`;
   }
 
   function setStatus(text, hinting = false) {
@@ -880,18 +896,24 @@
     const before = shown.slice();
     pendingHint = null;
     setStatus('');
-    startTimer();
+    if (!finished) clock.start();
     render(origin);
+    const solved = Crowns.isSolved(puzzle.n, puzzle.regions, marks);
     if (origin >= 0 && marks[origin] === CROWN && before[origin] !== 'crown') {
       const conf = Crowns.conflicts(puzzle.n, puzzle.regions, marks);
-      if (!conf.crowns.has(origin)) {
+      if (conf.crowns.has(origin)) {
+        Gamebox.sound('error');
+      } else {
+        if (!solved) Gamebox.sound('place');
         burst(origin);
         floatText(origin, `${Crowns.crowns(marks).length}/${puzzle.n}`);
         bump(els.count);
       }
+    } else if (origin >= 0 && marks[origin] === CROSS) {
+      Gamebox.sound('tap');
     }
-    if (Crowns.isSolved(puzzle.n, puzzle.regions, marks)) win();
-    else saveDaily();
+    if (solved) win();
+    else saveProgress();
   }
 
   function setMark(i, value) {
@@ -907,7 +929,7 @@
     pendingHint = null;
     setStatus('');
     render(-1, false);
-    saveDaily();
+    saveProgress();
   }
 
   function clearBoard() {
@@ -917,7 +939,7 @@
     pendingHint = null;
     setStatus('Board cleared. Undo brings it back.');
     render(-1, false);
-    saveDaily();
+    saveProgress();
   }
 
   function useHint() {
@@ -935,32 +957,53 @@
     const h = Crowns.hint(puzzle, marks);
     if (!h) return;
     hintsUsed++;
-    startTimer();
+    clock.start();
     pendingHint = h;
     setStatus(`${h.text} Press Hint again to apply.`, true);
     render(-1, false);
-    saveDaily();
+    saveProgress();
+  }
+
+  function cancelHint() {
+    if (!pendingHint) return;
+    pendingHint = null;
+    setStatus('');
+    render(-1, false);
   }
 
   // ---------- win
 
   function win() {
     finished = true;
-    stopTimer();
-    const secs = Math.max(1, Math.round(elapsed));
-    elapsed = secs;
+    clock.stop();
+    const secs = Math.max(1, Math.round(clock.seconds()));
+    clock.reset(secs);
     const n = puzzle.n;
-    const prevBest = loadBest(n);
-    const newBest = prevBest === null || secs < prevBest;
-    if (newBest) save(bestKey(n), String(secs));
-    let streak = null;
-    if (mode === 'daily') {
-      const prev = loadJSON('crowns-streak');
-      const next = Crowns.nextStreak(prev, puzzle.daily);
-      save('crowns-streak', JSON.stringify(next));
-      streak = next.streak;
+    let res = { newBest: false, dailyStreak: 0 };
+    let share = null;
+    if (mode === 'archive') {
+      // Past dailies never touch the streak or the stats; just remember the solve.
+      const played = store.get('archive', {});
+      if (played[puzzle.daily] == null || secs < played[puzzle.daily]) played[puzzle.daily] = secs;
+      store.set('archive', played);
+    } else {
+      res = Gamebox.record({
+        mode: statsMode(),
+        won: true,
+        value: secs,
+        daily: mode === 'daily' ? puzzle.daily : null,
+        noBest: hintsUsed > 0, // a hinted solve is no best time
+      });
+      if (mode === 'daily') {
+        // The share line needs the streak, which record() just worked out.
+        share = Crowns.shareText(puzzle.daily, secs, hintsUsed, res.dailyStreak);
+        const stats = Gamebox.loadStats();
+        const day = Gamebox.dailyResult(stats, puzzle.daily);
+        if (day) { day.text = share; store.set('stats', stats); }
+      }
     }
-    saveDaily();
+    saveProgress();
+    Gamebox.sound('win');
     render(-1, false);
     setStatus('');
     const order = Crowns.crowns(marks);
@@ -973,105 +1016,154 @@
       }
       order.forEach((i, k) => setTimeout(() => burst(i, 14, 1.4), ((Math.floor(i / n) + i % n) * 45) + 120 + k * 10));
     }
-    const delay = reduceMotion ? 200 : (2 * n - 2) * 45 + 900;
-    clearTimeout(resultTimer);
-    resultTimer = setTimeout(() => showResult({ secs, newBest, prevBest, streak }), delay);
+    showWin({ secs, newBest: res.newBest, streak: mode === 'daily' ? res.dailyStreak : 0, share, delay: (2 * n - 2) * 45 + 900 });
   }
 
-  function showResult({ secs, newBest, prevBest, streak, revisit }) {
+  function showWin({ secs, newBest, streak, share, revisit, delay = 0 }) {
     const n = puzzle.n;
-    const r = els.result;
-    r.innerHTML = '';
-    const add = (tag, cls, text) => {
-      const e = document.createElement(tag);
-      if (cls) e.className = cls;
-      if (text !== undefined) e.textContent = text;
-      r.appendChild(e);
-      return e;
-    };
-    const crown = add('div', 'big-crown');
-    crown.innerHTML = SVG_CROWN;
-    crown.firstChild.style.width = '100%';
-    crown.firstChild.style.height = '100%';
-    add('h2', '', revisit ? 'Already crowned' : 'Crowned!');
-    add('div', 'result-time', Crowns.formatTime(secs));
-    const sub = mode === 'daily' ? `Daily #${Crowns.dayNumber(puzzle.daily)} · ${n}×${n}` : `Practice · ${n}×${n}`;
-    add('p', 'result-sub', hintsUsed ? `${sub} · ${hintsUsed} ${hintsUsed === 1 ? 'hint' : 'hints'}` : sub);
-    if (!revisit) {
-      add('p', `result-best${newBest ? ' new' : ''}`, newBest ? (prevBest === null ? `First ${n}×${n} solve!` : `New best for ${n}×${n}!`) : `Best ${n}×${n}: ${Crowns.formatTime(prevBest)}`);
-    }
-    if (streak) add('p', 'streak-line', `Daily streak: ${streak} ${streak === 1 ? 'day' : 'days'}`);
-    if (mode === 'daily') setStatus('A new daily puzzle arrives tomorrow. Practice is unlimited.');
-    const buttons = add('div', 'result-buttons');
-    const next = document.createElement('button');
-    next.type = 'button';
-    next.className = 'btn';
-    next.textContent = mode === 'daily' ? 'Play practice' : 'Next puzzle';
-    next.addEventListener('click', () => (mode === 'daily' ? setMode('practice') : newPractice()));
-    buttons.appendChild(next);
-    const look = document.createElement('button');
-    look.type = 'button';
-    look.className = 'btn ghost';
-    look.textContent = 'View board';
-    look.addEventListener('click', () => { r.hidden = true; setStatus('Solved. Every crown in its place.'); });
-    buttons.appendChild(look);
-    r.hidden = false;
-    next.focus({ preventScroll: true });
+    const where = mode === 'practice'
+      ? `Practice · ${n}×${n}`
+      : `${mode === 'archive' ? 'Archive' : 'Daily'} #${Gamebox.dayNumber(puzzle.daily)} · ${n}×${n}`;
+    const hints = hintsUsed ? ` · ${hintsUsed} ${hintsUsed === 1 ? 'hint' : 'hints'}` : '';
+    const lines = [fmt(secs), where + hints];
+    if (streak) lines.push(`Daily streak: ${streak} ${streak === 1 ? 'day' : 'days'}`);
+    if (revisit) lines.push('Solved earlier today. A new daily arrives tomorrow.');
+    const view = { label: 'View board', onClick: () => { hideResult(); setStatus('Solved. Every crown in its place.'); } };
+    let actions;
+    if (mode === 'daily') actions = [{ label: 'Play practice', primary: true, onClick: () => setMode('practice') }, { label: 'Past dailies', onClick: openArchive }, view];
+    else if (mode === 'archive') actions = [{ label: 'Past dailies', primary: true, onClick: openArchive }, { label: 'Today’s daily', onClick: () => setMode('daily') }, view];
+    else actions = [{ label: 'Next puzzle', primary: true, onClick: () => newPractice(false) }, view];
+    const badge = document.createElement('div');
+    badge.className = 'big-crown';
+    badge.innerHTML = SVG_CROWN;
+    hideResult = Gamebox.showResult(els.result, {
+      title: 'Solved!',
+      lines,
+      newBest,
+      newBestText: mode === 'daily' ? 'New best daily time!' : `New best for ${n}×${n}!`,
+      share,
+      actions,
+      delay,
+    });
+    els.result.querySelector('.result-inner').prepend(badge);
   }
 
   // ---------- starting puzzles
 
   function start(p, saved) {
-    clearTimeout(resultTimer);
-    stopTimer();
-    puzzle = p;
-    marks = saved && saved.marks && saved.marks.length === p.n * p.n ? saved.marks.slice() : new Array(p.n * p.n).fill(EMPTY);
-    history = [];
-    elapsed = saved ? saved.elapsed || 0 : 0;
-    finished = false;
-    hintsUsed = saved ? saved.hints || 0 : 0;
-    pendingHint = null;
-    focus = Math.min(focus, p.n * p.n - 1);
+    if (hideResult) hideResult();
+    hideResult = null;
     els.result.hidden = true;
+    puzzle = p;
+    const n2 = p.n * p.n;
+    const ok = saved && Array.isArray(saved.marks) && saved.marks.length === n2;
+    marks = ok ? saved.marks.slice() : new Array(n2).fill(EMPTY);
+    history = ok && Array.isArray(saved.history) ? saved.history.filter((h) => Array.isArray(h) && h.length === n2) : [];
+    finished = false;
+    hintsUsed = ok ? saved.hints || 0 : 0;
+    pendingHint = null;
+    clock.reset(ok ? saved.elapsed || 0 : 0);
+    focus = Math.min(focus, n2 - 1);
     els.fx.innerHTML = '';
     build();
     render(-1, false);
-    if (saved && saved.done && Crowns.isSolved(p.n, p.regions, marks)) {
+    if (ok && saved.done && Crowns.isSolved(p.n, p.regions, marks)) {
       finished = true;
       render(-1, false);
       els.board.classList.add('won');
-      const streak = Crowns.currentStreak(loadJSON('crowns-streak'), today);
-      showResult({ secs: Math.round(elapsed), streak, revisit: true });
+      const day = mode === 'daily' ? Gamebox.dailyResult(Gamebox.loadStats(), p.daily) : null;
+      const secs = day && day.value ? day.value : Math.round(clock.seconds());
+      showWin({
+        secs,
+        streak: mode === 'daily' ? Gamebox.currentDailyStreak(Gamebox.loadStats()) : 0,
+        share: mode === 'daily' ? (day && day.text) || Crowns.shareText(p.daily, secs, hintsUsed, 0) : null,
+        revisit: mode === 'daily',
+      });
       setStatus('');
-    } else if (saved && marks.some((m) => m !== EMPTY)) {
-      setStatus('Welcome back. Your daily puzzle is as you left it.');
+    } else if (ok && (marks.some((m) => m !== EMPTY) || hintsUsed)) {
+      setStatus('Welcome back. Your puzzle is as you left it.');
     } else {
-      setStatus(mode === 'daily' ? 'Today\'s puzzle is the same for everyone. Good luck!' : '');
+      setStatus(mode === 'daily' ? 'Today’s puzzle is the same for everyone. Good luck!' : '');
     }
   }
 
   function newDaily() {
-    today = Crowns.dateKey();
-    const p = Crowns.daily(today);
-    const saved = loadJSON('crowns-daily-progress');
-    start(p, saved && saved.key === today ? saved : null);
+    const key = Gamebox.today();
+    const saved = store.get('daily-progress');
+    start(Crowns.daily(key), saved && saved.key === key ? saved : null);
   }
 
-  function newPractice() {
+  /** A fresh practice puzzle of the selected size. Resolves false if the player kept the old one. */
+  async function newPractice(ask = true) {
+    if (ask && mode === 'practice' && inProgress()) {
+      const ok = await Gamebox.confirm({ title: 'Start a new puzzle?', message: 'Your current puzzle will be lost.', ok: 'New puzzle' });
+      if (!ok) return false;
+    }
     const n = Number(els.size.value);
-    save('crowns-size', String(n));
+    store.set('size', n);
     start(Crowns.generate(n, (Math.random() * 4294967296) >>> 0), null);
+    saveProgress();
+    return true;
   }
 
-  function setMode(m) {
-    if (mode === 'daily' && puzzle && !finished) saveDaily();
+  function resumePractice() {
+    const saved = store.get('practice-progress');
+    if (saved && !saved.done && SIZES.includes(saved.n) && Number.isFinite(saved.seed)) {
+      els.size.value = String(saved.n);
+      start(Crowns.generate(saved.n, saved.seed), saved);
+    } else {
+      newPractice(false);
+    }
+  }
+
+  function playArchive(key) {
+    const saved = store.get('archive-progress');
+    start(Crowns.daily(key), saved && saved.key === key && !saved.done ? saved : null);
+    if (!inProgress()) setStatus(`Daily #${Gamebox.dayNumber(key)} from the archive. It does not count for your streak.`);
+  }
+
+  function setMode(m, key) {
+    if (puzzle && !finished) saveProgress();
     mode = m;
-    save('crowns-mode', m);
+    if (m !== 'archive') store.set('mode', m);
     for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
     els.sizeLabel.hidden = m !== 'practice';
     els.newGame.hidden = m !== 'practice';
+    els.archive.hidden = m === 'practice';
     if (m === 'daily') newDaily();
-    else newPractice();
+    else if (m === 'practice') resumePractice();
+    else playArchive(key);
+  }
+
+  // ---------- archive of past dailies
+
+  function openArchive() {
+    const days = Crowns.archiveDays(Gamebox.today(), 30, Gamebox.loadStats(), store.get('archive', {}));
+    const list = document.createElement('div');
+    list.className = 'archive-list';
+    if (!days.length) {
+      const p = document.createElement('p');
+      p.className = 'gb-empty';
+      p.textContent = 'No past dailies yet.';
+      list.appendChild(p);
+    }
+    let close = null;
+    for (const d of days) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'archive-day' + (d.solved ? ' solved' : '');
+      const date = new Date(`${d.key}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+      const cells = [`#${d.number}`, date, `${d.n}×${d.n}`, d.solved ? `✓ ${d.value != null ? fmt(d.value) : ''}` : ''];
+      for (const text of cells) {
+        const s = document.createElement('span');
+        s.textContent = text;
+        b.appendChild(s);
+      }
+      b.setAttribute('aria-label', `Daily ${d.number}, ${date}, ${d.n} by ${d.n}${d.solved ? ', solved' : ''}`);
+      b.addEventListener('click', () => { close(); setMode('archive', d.key); });
+      list.appendChild(b);
+    }
+    close = Gamebox.modal('Past dailies', list, [{ label: 'Close' }]);
   }
 
   // ---------- input
@@ -1137,9 +1229,9 @@
     drag.last = i;
     pendingHint = null;
     setStatus('');
-    startTimer();
+    clock.start();
     render(-1);
-    if (changed) saveDaily();
+    if (changed) saveProgress();
   });
 
   function endDrag(e) {
@@ -1156,7 +1248,7 @@
 
   els.board.addEventListener('keydown', (e) => {
     const cell = e.target.closest('.cell');
-    if (!cell || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!cell || Gamebox.ignoreKey(e)) return;
     const i = Number(cell.dataset.i);
     const n = puzzle.n;
     const r = Math.floor(i / n);
@@ -1179,45 +1271,50 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest && e.target.closest('select')) return;
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
-      e.preventDefault();
-      undo();
-    } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (e.key === 'u' || e.key === 'U') undo();
-      else if (e.key === 'h' || e.key === 'H') useHint();
+    if (Gamebox.ignoreKey(e, { allowModifiers: true })) return;
+    const k = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+      if (k === 'z' && !e.altKey) { e.preventDefault(); undo(); }
+      return;
     }
+    if (e.altKey) return;
+    if (k === 'u' || k === 'z') undo();
+    else if (k === 'h') useHint();
+    else if (k === 'n' && mode === 'practice') newPractice();
+    else if (e.key === 'Escape') cancelHint();
   });
 
   els.undo.addEventListener('click', undo);
   els.clear.addEventListener('click', clearBoard);
   els.hint.addEventListener('click', useHint);
-  els.newGame.addEventListener('click', newPractice);
-  els.size.addEventListener('change', newPractice);
+  els.newGame.addEventListener('click', () => newPractice());
+  els.archive.addEventListener('click', openArchive);
+  els.size.addEventListener('change', async () => {
+    if (!(await newPractice())) els.size.value = String(puzzle.n);
+  });
   for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode || finished) setMode(t.dataset.mode); });
   els.autoX.addEventListener('click', () => {
     autoX = !autoX;
-    save('crowns-autox', autoX ? '1' : '0');
+    store.set('autoX', autoX);
     els.autoX.setAttribute('aria-pressed', String(autoX));
     render(-1);
   });
 
-  // Pause the clock while the page is hidden.
+  // The clock pauses itself while the page is hidden (Gamebox.timer). Save on the
+  // way out; on the way back, a daily left untouched over midnight becomes today's.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (ticker) { stopTimer(); saveDaily(); els.board.dataset.paused = '1'; }
-    } else if (els.board.dataset.paused) {
-      delete els.board.dataset.paused;
-      startTimer();
-    }
+    if (document.hidden) { saveProgress(); return; }
+    if (mode === 'daily' && puzzle && puzzle.daily !== Gamebox.today() && !inProgress()) newDaily();
   });
-  window.addEventListener('pagehide', saveDaily);
+  window.addEventListener('pagehide', saveProgress);
 
   // ---------- boot
 
-  autoX = load('crowns-autox') !== '0';
+  migrate();
+  autoX = store.get('autoX', true) !== false;
   els.autoX.setAttribute('aria-pressed', String(autoX));
-  const savedSize = Number(load('crowns-size'));
-  if (Crowns.SIZES.includes(savedSize)) els.size.value = String(savedSize);
-  setMode(load('crowns-mode') === 'practice' ? 'practice' : 'daily');
+  const savedSize = Number(store.get('size'));
+  if (SIZES.includes(savedSize)) els.size.value = String(savedSize);
+  const asked = Gamebox.param('mode');
+  setMode(asked === 'daily' || asked === 'practice' ? asked : store.get('mode') === 'practice' ? 'practice' : 'daily');
 })();

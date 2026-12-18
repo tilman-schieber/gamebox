@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Crowns</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -33,11 +34,12 @@
         </select>
       </label>
       <button id="new-game" class="btn" type="button">New puzzle</button>
+      <button id="archive" class="btn ghost" type="button">Past dailies</button>
       <button id="auto-x" class="btn ghost" type="button" aria-pressed="true" title="Grey out the cells your crowns rule out">Auto-×</button>
     </div>
 
     <div class="stats">
-      <p class="stat puzzle-name" id="puzzle-name">Daily</p>
+      <p class="stat name" id="puzzle-name">Daily</p>
       <p class="stat">Time <strong id="time">0:00</strong></p>
       <p class="stat">Crowns <strong id="count">0/8</strong></p>
       <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
@@ -53,11 +55,11 @@
     <div class="actions">
       <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
       <button id="clear" class="btn ghost" type="button">Clear</button>
-      <button id="hint" class="btn" type="button">Hint</button>
+      <button id="hint" class="btn ghost" type="button">Hint</button>
     </div>
 
     <p class="status" id="status" aria-live="polite"></p>
-    <p class="help">Place one crown in every row, column and colour region. Crowns may not touch, not even diagonally. Tap a cell for ×, again for a crown; drag to paint ×. Right-click places a crown. Keys: arrows, <kbd>Space</kbd> cycle, <kbd>X</kbd> cross, <kbd>C</kbd> crown, <kbd>U</kbd> undo, <kbd>H</kbd> hint (press twice to apply).</p>
+    <p class="help">Place one crown in every row, column and colour region. Crowns may not touch, not even diagonally. Tap a cell for ×, again for a crown; drag to paint ×. Right-click places a crown. Keys: arrows, <kbd>Space</kbd> cycle, <kbd>X</kbd> cross, <kbd>C</kbd> crown, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>H</kbd> hint (press twice to apply, <kbd>Esc</kbd> to dismiss), <kbd>N</kbd> new practice puzzle. Hinted solves don't set a best time. Past dailies can be replayed from the archive; they don't count for the streak.</p>
   </main>
 
   <script src="crowns.js"></script>

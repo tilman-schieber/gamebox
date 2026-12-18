@@ -181,24 +181,53 @@ test('daily sizes follow the weekday and stay in range', () => {
   }
 });
 
-test('dateKey and previousDay handle month and year edges', () => {
-  assert.strictEqual(C.dateKey(new Date(2026, 0, 5)), '2026-01-05');
-  assert.strictEqual(C.previousDay('2026-03-01'), '2026-02-28');
-  assert.strictEqual(C.previousDay('2026-01-01'), '2025-12-31');
-  assert.strictEqual(C.previousDay('2024-03-01'), '2024-02-29');
+test('daily puzzles are unchanged by the move to the shared module', () => {
+  // Fingerprints taken before the switch: existing players see the same dailies.
+  const known = {
+    '2026-01-01': [2093379322, '4366666143333001433330004333330044433000244450004444500077775555'],
+    '2026-12-16': [4270247982, '0002226000022631106663111664514444451144445554444'],
+    '2026-12-18': [4169582268, '3332265533222255002222550222225522222557111447771111777711777777'],
+  };
+  for (const [key, [seed, regions]] of Object.entries(known)) {
+    assert.strictEqual(C.dailySeed(key), seed);
+    assert.strictEqual(C.daily(key).regions.join(''), regions);
+  }
 });
 
-test('streaks grow on consecutive days and reset after a gap', () => {
-  let s = C.nextStreak(null, '2026-12-14');
-  assert.deepStrictEqual(s, { last: '2026-12-14', streak: 1 });
-  s = C.nextStreak(s, '2026-12-14');
-  assert.strictEqual(s.streak, 1);
-  s = C.nextStreak(s, '2026-12-15');
-  assert.strictEqual(s.streak, 2);
-  assert.strictEqual(C.currentStreak(s, '2026-12-16'), 2);
-  assert.strictEqual(C.currentStreak(s, '2026-12-17'), 0);
-  s = C.nextStreak(s, '2026-12-17');
-  assert.strictEqual(s.streak, 1);
+test('share text has the day number, time, hints and streak', () => {
+  assert.strictEqual(C.shareText('2026-01-01', 161, 0, 0), 'Crowns #1 👑 2:41');
+  assert.strictEqual(C.shareText('2026-12-18', 61, 1, 4), 'Crowns #352 👑 1:01 · 1 hint 🔥4');
+  assert.strictEqual(C.shareText('2026-12-18', 61, 3, 0), 'Crowns #352 👑 1:01 · 3 hints');
+});
+
+test('archive lists the past 30 dailies with solves from stats and the archive', () => {
+  const stats = { modes: {}, daily: { days: { '2026-12-17': { won: true, value: 95 }, '2026-12-16': { won: false, value: null } } } };
+  const days = C.archiveDays('2026-12-18', 30, stats, { '2026-12-15': 200 });
+  assert.strictEqual(days.length, 30);
+  assert.deepStrictEqual(days[0], { key: '2026-12-17', number: 351, n: C.dailySize('2026-12-17'), solved: true, value: 95 });
+  assert.strictEqual(days[1].solved, false);
+  assert.strictEqual(days[2].value, 200);
+  assert.strictEqual(days[29].key, '2026-11-18');
+  // Nothing before daily #1.
+  assert.strictEqual(C.archiveDays('2026-01-03', 30, null, null).length, 2);
+});
+
+test('old bests, streak and a solved daily fold into the stats', () => {
+  const s = C.foldOldStats(null, { 6: 80, 8: 200 }, { last: '2026-12-17', streak: 5 }, { key: '2026-12-17', done: true, elapsed: 123.4 });
+  assert.strictEqual(s.modes['6'].best, 80);
+  assert.strictEqual(s.modes['8'].best, 200);
+  assert.strictEqual(s.daily.last, '2026-12-17');
+  assert.strictEqual(s.daily.streak, 5);
+  assert.strictEqual(s.daily.maxStreak, 5);
+  assert.deepStrictEqual(s.daily.days['2026-12-17'], { won: true, value: 123, text: null });
+  assert.strictEqual(s.daily.won, 1);
+  // Existing better bests and newer streaks win.
+  const t = C.foldOldStats({ modes: { 6: { best: 50 } }, daily: { last: '2026-12-18', streak: 6, maxStreak: 6, days: {} } }, { 6: 80 }, { last: '2026-12-10', streak: 2 }, null);
+  assert.strictEqual(t.modes['6'].best, 50);
+  assert.strictEqual(t.daily.last, '2026-12-18');
+  assert.strictEqual(t.daily.streak, 6);
+  // Nothing old: stats unchanged.
+  assert.deepStrictEqual(C.foldOldStats(null, {}, null, null), { modes: {}, daily: null });
 });
 
 test('hints walk a generated puzzle to the solution', () => {
@@ -237,10 +266,4 @@ test('hint points out wrong marks first', () => {
   h = C.hint(p, marks);
   assert.strictEqual(h.type, 'mistake');
   assert.deepStrictEqual(h.cells, [p.solution[0]]);
-});
-
-test('formatTime', () => {
-  assert.strictEqual(C.formatTime(0), '0:00');
-  assert.strictEqual(C.formatTime(75.8), '1:15');
-  assert.strictEqual(C.formatTime(600), '10:00');
 });

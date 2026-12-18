@@ -23,71 +23,7 @@
 
 /* ---------- controls ---------- */
 
-.tabs {
-  display: inline-flex;
-  padding: 3px;
-  gap: 3px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.tab {
-  font: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  padding: 7px 14px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.tab[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-.tab:hover:not([aria-pressed="true"]) { color: var(--text-strong); }
-
-#size-label[hidden], #new-game[hidden] { display: none; }
-
-.btn.ghost[aria-pressed="true"] {
-  background: var(--highlight);
-  border-color: var(--accent);
-  color: var(--text-strong);
-}
-
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.stat {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.stat[hidden] { display: none; }
-
-.stat strong {
-  font-size: 1.05rem;
-  letter-spacing: normal;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
-
-.stat.puzzle-name { align-items: center; color: var(--text-strong); letter-spacing: 0.04em; }
+#size-label[hidden] { display: none; }
 
 .stat strong.bump { animation: bump 0.35s ease; }
 
@@ -142,14 +78,15 @@
 }
 
 :root[data-theme="dark"] .board {
-  --g0: #b0524a;
-  --g1: #b8763a;
-  --g2: #a8933a;
-  --g3: #5e9248;
-  --g4: #2f8c82;
+  /* Orange and yellow sit far apart here: the old olive yellow read as orange. */
+  --g0: #a8434c;
+  --g1: #c46a2c;
+  --g2: #c7b544;
+  --g3: #5f9a48;
+  --g4: #2d8d86;
   --g5: #4a74b0;
-  --g6: #7a5cb0;
-  --g7: #a95488;
+  --g6: #7d5cba;
+  --g7: #b2528c;
   --g8: #77706a;
   --edge: #0e0d0c;
   --cross: rgb(255 255 255 / 0.62);
@@ -308,7 +245,9 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  overflow: visible;
+  /* Sparks stay on the board: flying past its edge widened the page on phones. */
+  overflow: hidden;
+  border-radius: inherit;
   z-index: 8;
 }
 
@@ -372,23 +311,52 @@
   100% { transform: none; }
 }
 
-.result-card { padding: 12px; gap: 8px; }
-.result-card .big-crown { width: 60px; height: 60px; margin-bottom: -6px; animation: crown-pop 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.3) both 0.1s; }
-.result-card h2 { font-size: 2.2rem; letter-spacing: -0.02em; }
-.result-card .result-time { font-size: 2.6rem; font-weight: 800; color: var(--text-strong); font-variant-numeric: tabular-nums; line-height: 1; }
-.result-card .result-sub { color: var(--text-muted); }
-.result-card .result-best.new { color: var(--gold-deep); }
-:root[data-theme="dark"] .result-card .result-best.new { color: var(--gold); }
-.result-card .result-buttons { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
-.result-card .streak-line { font-size: 1.05rem; color: var(--text-strong); }
+.result-card .big-crown { width: 56px; height: 56px; margin-bottom: -4px; }
+.result-card .big-crown svg { width: 100%; height: 100%; animation: crown-pop 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.3) both 0.1s; }
+/* The first line is the time: make it the headline number. */
+.result-card .result-inner h2 + p { font-size: 2.4rem; font-weight: 800; line-height: 1; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 
-.status { font-size: 1rem; font-weight: 600; line-height: 1.45; min-height: 2.9em; }
+/* ---------- archive of past dailies ---------- */
+
+.archive-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.archive-day {
+  display: grid;
+  grid-template-columns: 3.6em 1fr 3.4em 4.6em;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.archive-day:hover { border-color: var(--accent); }
+.archive-day span:first-child { font-weight: 800; color: var(--text-strong); }
+.archive-day span:nth-child(3) { color: var(--text-muted); }
+.archive-day span:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.archive-day.solved { background: var(--highlight); }
+
+.status { font-size: 1rem; font-weight: 600; line-height: 1.45; }
 .status.hinting { color: var(--info); }
 
 @media (prefers-reduced-motion: reduce) {
   .pop-crown, .pop-x, .cell.bad .mark-slot, .stat strong.bump,
   .board.won .cell, .board.won .cell.has-crown .mark-slot,
-  .result-card .big-crown, .float, .cell.hint-target .mark-slot::after { animation: none; }
+  .result-card .big-crown svg, .float, .cell.hint-target .mark-slot::after { animation: none; }
   .cell::before { transition: none; }
 }
 
@@ -401,9 +369,5 @@
   .cell.c-br { border-bottom-right-radius: 8px; }
   .controls { gap: 8px; }
   .controls .btn { padding: 9px 12px; }
-  .tab { padding: 7px 11px; }
-  .stats { gap: 6px; }
-  .stat { padding: 5px 9px; gap: 6px; }
-  .result-card h2 { font-size: 1.8rem; }
-  .result-card .result-time { font-size: 2.1rem; }
+  .result-card .result-inner h2 + p { font-size: 2rem; }
 }
