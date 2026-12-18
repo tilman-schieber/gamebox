@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Klondike</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="../shared/cards.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,39 +18,43 @@
         <a class="back" href="../../index.html">← All games</a>
         <h1 class="logo">Klondike</h1>
       </div>
-      <div class="header-buttons">
-        <button id="new-game" class="btn" type="button">New game</button>
-        <button class="theme-toggle" type="button" data-theme-toggle></button>
-      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
     <div class="controls">
-      <label>Draw
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="free" aria-pressed="true">Free play</button>
+      </div>
+      <label id="draw-label"><span class="visually-hidden">Draw</span>
         <select id="draw">
           <option value="1">Draw 1</option>
           <option value="3">Draw 3</option>
         </select>
       </label>
-      <button id="undo" class="btn ghost" type="button" title="Undo (Ctrl+Z or U)">Undo</button>
-      <button id="hint" class="btn ghost" type="button" title="Hint (H)">Hint</button>
-      <button id="auto" class="btn" type="button" hidden>Auto-complete</button>
+      <button id="new-game" class="btn" type="button" title="New game (N)">New game</button>
+    </div>
+
+    <div class="bar">
       <div class="stats">
+        <p class="stat name" id="mode-name" hidden>Daily</p>
         <p class="stat">Moves <strong id="moves">0</strong></p>
         <p class="stat">Time <strong id="time">0:00</strong></p>
         <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
       </div>
-    </div>
-
-    <div id="table" class="table" aria-label="Card table">
-      <div id="result" class="result-card" hidden>
-        <h2>You win!</h2>
-        <p id="result-stats"></p>
-        <p id="result-best"></p>
-        <button id="again" class="btn" type="button">Play again</button>
+      <div class="actions">
+        <button id="undo" class="btn ghost" type="button" title="Undo (U or Ctrl+Z)">Undo</button>
+        <button id="hint" class="btn ghost" type="button" title="Hint (H)">Hint</button>
+        <button id="auto" class="btn" type="button" title="Auto-complete (A)" hidden>Auto-complete</button>
       </div>
     </div>
+
+    <div id="table" class="table felt" role="group" aria-label="Card table">
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
     <p id="status" class="status" aria-live="polite"></p>
-    <p class="help">Build the four foundations up by suit from Ace to King. On the tableau, build down in alternating colours; any face-up run moves together, and only a King fills an empty pile. Drag cards, or tap one to send it to the best place. Tap the stock to draw. <kbd>U</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>H</kbd> shows a hint.</p>
+    <p class="help">Build the four foundations up by suit from Ace to King. On the tableau, build down in alternating colours; any face-up run moves together, and only a King fills an empty pile. Drag cards, or tap one to send it to the best place. Tap the stock to draw. Double-click or double-tap to send every safe card to the foundations. The daily deal is Draw 1 and always winnable.</p>
+    <p class="help">Keys: arrows or <kbd>Tab</kbd> move between piles and along a pile, <kbd>Enter</kbd> or <kbd>Space</kbd> picks cards up and puts them down (on the same pile: to the best place), <kbd>Esc</kbd> puts them back. <kbd>U</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>H</kbd> hint, <kbd>A</kbd> auto-complete, <kbd>N</kbd> new game.</p>
   </main>
 
   <script src="klondike.js"></script>

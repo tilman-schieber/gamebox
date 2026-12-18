@@ -15,6 +15,10 @@
 (function () {
   'use strict';
 
+  // The shared helpers (seeded rng, daily seeds): a global in the browser, a module in Node tests.
+  const Gamebox = (typeof window !== 'undefined' && window.Gamebox) ||
+    (typeof require === 'function' ? require('../shared/gamebox.js') : null);
+
   const SUITS = ['S', 'H', 'C', 'D'];
   const SUIT_SYMBOL = { S: '♠', H: '♥', C: '♣', D: '♦' };
   const RANK_NAME = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
@@ -50,16 +54,11 @@
       return cards;
     },
 
-    /** A small seeded random number generator (mulberry32), so a deal can be replayed. */
-    seeded(seed) {
-      let a = seed >>> 0;
-      return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
+    /** Spoken name of a card, for screen readers: "7 of hearts". */
+    cardName(card) {
+      const names = { 1: 'Ace', 11: 'Jack', 12: 'Queen', 13: 'King' };
+      const suits = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };
+      return `${names[card.r] || card.r} of ${suits[card.s]}`;
     },
 
     shuffle(arr, rng = Math.random) {
@@ -72,7 +71,7 @@
 
     /** A new game. `seed` is a number (replayable deal) or a random function. */
     deal(seed, draw = 1) {
-      const rng = typeof seed === 'function' ? seed : Klondike.seeded(seed == null ? Date.now() : seed);
+      const rng = typeof seed === 'function' ? seed : Gamebox.rng(seed == null ? Date.now() : seed);
       const cards = Klondike.shuffle(Klondike.deck(), rng);
       const tab = [[], [], [], [], [], [], []];
       for (let row = 0; row < 7; row++) {
@@ -309,9 +308,205 @@
       return best ? best.move : null;
     },
 
-    formatTime(seconds) {
-      const s = Math.max(0, Math.floor(seconds));
-      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    /**
+     * True when the game is at a dead end: the hint would only ever draw or recycle. A full pass
+     * through the stock is simulated; if no card move turns up on any waste card, nothing can change.
+     */
+    isStuck(st) {
+      if (Klondike.isWon(st)) return false;
+      let s = st;
+      const passes = 2 * (st.stock.length + st.waste.length) + 4; // more than one full cycle
+      for (let i = 0; i < passes; i++) {
+        const h = Klondike.hint(s);
+        if (!h) return true;
+        if (h.type === 'move') return false;
+        s = Klondike.apply(s, h);
+      }
+      return true;
+    },
+
+    /**
+     * Can `card` go up to a foundation without ever being missed on the tableau? True for Aces and
+     * Twos, and when both foundations of the other colour are at most one rank below it.
+     */
+    isSafeToFound(st, card) {
+      if (card.r <= 2) return true;
+      const others = st.found.filter((p) => p.length && isRed(p[0]) !== isRed(card)).map((p) => p.length);
+      return others.length === 2 && Math.min(...others) >= card.r - 1;
+    },
+
+    /** The next foundation move that is safe to make automatically (double-click), or null. */
+    safeStep(st) {
+      for (const from of ['w', ...TABLEAU]) {
+        const card = Klondike.top(Klondike.pile(st, from));
+        if (!card || !card.up || !Klondike.isSafeToFound(st, card)) continue;
+        const to = FOUNDATIONS.find((f) => Klondike.canFound(card, Klondike.pile(st, f)));
+        if (to) return { type: 'move', from, n: 1, to };
+      }
+      return null;
+    },
+
+    /**
+     * A compact copy of a state for saving: every card is two characters (rank, then suit in
+     * upper case when face up, lower case when face down).
+     */
+    encode(st) {
+      const RANKS = 'A23456789TJQK';
+      const pileCode = (p) => p.map((c) => RANKS[c.r - 1] + (c.up ? c.s : c.s.toLowerCase())).join('');
+      return { d: st.draw, m: st.moves, p: [st.stock, st.waste, ...st.found, ...st.tab].map(pileCode) };
+    },
+
+    decode(code) {
+      const RANKS = 'A23456789TJQK';
+      const pile = (str) => {
+        const out = [];
+        for (let i = 0; i < str.length; i += 2) {
+          out.push({ s: str[i + 1].toUpperCase(), r: RANKS.indexOf(str[i]) + 1, up: str[i + 1] === str[i + 1].toUpperCase() });
+        }
+        return out;
+      };
+      const p = code.p.map(pile);
+      return { draw: code.d === 3 ? 3 : 1, moves: code.m || 0, stock: p[0], waste: p[1], found: p.slice(2, 6), tab: p.slice(6, 13) };
+    },
+
+    /**
+     * Search for a win in Draw 1, up to `budget` positions. With Draw 1 and unlimited turns of the
+     * stock, every stock or waste card can be brought to the top of the waste, so the solver treats
+     * them as one free set; and once no tableau card is face down the game can always be finished.
+     * Deterministic (no clock), so every player's browser picks the same daily deal.
+     * Returns { won, nodes }: won false only means "not found within the budget".
+     */
+    solve(st, budget = 3000) {
+      const code = (c) => SUITS.indexOf(c.s) * 13 + c.r - 1;
+      const suitOf = (x) => (x / 13) | 0;
+      const rank = (x) => (x % 13) + 1;
+      const red = (x) => !!RED[SUITS[suitOf(x)]];
+      const found = [0, 0, 0, 0]; // rank on each suit's foundation
+      st.found.forEach((p) => { if (p.length) found[SUITS.indexOf(p[0].s)] = p.length; });
+      const tab = st.tab.map((p) => ({ down: p.filter((c) => !c.up).map(code), up: p.filter((c) => c.up).map(code) }));
+      const talon = new Set([...st.stock, ...st.waste].map(code));
+      const seen = new Set();
+      let nodes = 0;
+      const stacks = (x, onto) => red(x) !== red(onto) && rank(x) === rank(onto) - 1;
+      const fits = (x) => found[suitOf(x)] === rank(x) - 1;
+      const safe = (x) => {
+        if (rank(x) <= 2) return true;
+        return found.every((f, i) => !!RED[SUITS[i]] === red(x) || f >= rank(x) - 1);
+      };
+      const key = () => found.join(',') + '|' + tab.map((t) => t.down.length + ':' + t.up.join('.')).sort().join('|');
+      const flip = (t) => {
+        if (t.up.length || !t.down.length) return false;
+        t.up.push(t.down.pop());
+        return true;
+      };
+      // Each change returns a function that takes it back, so the search needs no copies.
+      const toFound = (t, x) => {
+        t.up.pop();
+        found[suitOf(x)]++;
+        const f = flip(t);
+        return () => { if (f) t.down.push(t.up.pop()); found[suitOf(x)]--; t.up.push(x); };
+      };
+      const fromTalon = (x) => {
+        talon.delete(x);
+        found[suitOf(x)]++;
+        return () => { found[suitOf(x)]--; talon.add(x); };
+      };
+      function autoplay() {
+        const undo = [];
+        for (let again = true; again;) {
+          again = false;
+          for (const t of tab) {
+            const x = t.up[t.up.length - 1];
+            if (x != null && fits(x) && safe(x)) { undo.push(toFound(t, x)); again = true; }
+          }
+          for (const x of [...talon]) {
+            if (fits(x) && safe(x)) { undo.push(fromTalon(x)); again = true; }
+          }
+        }
+        return () => { for (let i = undo.length - 1; i >= 0; i--) undo[i](); };
+      }
+      function moves() {
+        const out = [];
+        tab.forEach((t, i) => {
+          const x = t.up[t.up.length - 1];
+          if (x != null && fits(x)) out.push({ k: 'tf', i, pri: 0 });
+          for (let j = 0; j < t.up.length; j++) {
+            const head = t.up[j];
+            const whole = j === 0;
+            // Only runs that turn a card, empty a pile, or free the card below for a foundation.
+            if (!whole && !fits(t.up[j - 1])) continue;
+            tab.forEach((d, k) => {
+              if (k === i) return;
+              const top = d.up[d.up.length - 1];
+              if (top == null) {
+                if (d.down.length || rank(head) !== 13 || (whole && !t.down.length)) return;
+              } else if (!stacks(head, top)) return;
+              out.push({ k: 'tt', i, j, d: k, pri: whole ? 1 - t.down.length / 100 : 4 });
+            });
+          }
+        });
+        for (const x of talon) {
+          if (fits(x)) out.push({ k: 'sf', x, pri: 2 });
+          tab.forEach((d, k) => {
+            const top = d.up[d.up.length - 1];
+            if (top == null ? !d.down.length && rank(x) === 13 : stacks(x, top)) out.push({ k: 'st', x, d: k, pri: 3 });
+          });
+        }
+        return out.sort((a, b) => a.pri - b.pri);
+      }
+      function doMove(m) {
+        if (m.k === 'tf') return toFound(tab[m.i], tab[m.i].up[tab[m.i].up.length - 1]);
+        if (m.k === 'sf') return fromTalon(m.x);
+        const d = tab[m.d];
+        if (m.k === 'st') {
+          talon.delete(m.x);
+          d.up.push(m.x);
+          return () => { d.up.pop(); talon.add(m.x); };
+        }
+        const t = tab[m.i];
+        const run = t.up.splice(m.j);
+        d.up.push(...run);
+        const f = flip(t);
+        return () => { if (f) t.down.push(t.up.pop()); d.up.splice(d.up.length - run.length); t.up.push(...run); };
+      }
+      // true: won; false: no win below here; null: out of budget.
+      function search() {
+        if (++nodes > budget) return null;
+        const back = autoplay();
+        let res = false;
+        if (tab.every((t) => t.down.length === 0)) res = true;
+        else {
+          const k = key();
+          if (!seen.has(k)) {
+            seen.add(k);
+            for (const m of moves()) {
+              const undo = doMove(m);
+              const r = search();
+              undo();
+              if (r !== false) { res = r; break; }
+            }
+          }
+        }
+        back();
+        return res;
+      }
+      tab.forEach(flip);
+      return { won: search() === true, nodes };
+    },
+
+    /**
+     * Today's daily deal (always Draw 1): the first seed variant the solver can win, so the daily is
+     * never hopeless. Falls back to the first variant if none is found. Same for everyone on a date.
+     */
+    dailyDeal(dateKey, tries = 12) {
+      let first = null;
+      for (let v = 0; v < tries; v++) {
+        const seed = Gamebox.dailySeed('klondike', dateKey, 'v' + v);
+        const st = Klondike.deal(seed, 1);
+        if (!first) first = { st, seed, variant: v, solvable: false };
+        if (Klondike.solve(st).won) return { st, seed, variant: v, solvable: true };
+      }
+      return first;
     },
   };
 
@@ -323,61 +518,112 @@
 
   // ---------------------------------------------------------------- UI
 
+  const store = Gamebox.init({
+    id: 'klondike',
+    title: 'Klondike',
+    metric: { label: 'Best time', better: 'low', format: Gamebox.formatTime },
+    modes: { draw1: 'Draw 1', draw3: 'Draw 3', daily: 'Daily' },
+    daily: true,
+    onReset: () => renderInfo(),
+  });
+
+  // Old keys from before Gamebox: the draw setting, and a best time per draw mode (folded into stats).
+  store.migrate('klondike-draw', 'draw', (raw) => (raw === '3' ? 3 : 1));
+  for (const n of [1, 3]) {
+    const raw = Gamebox.readRaw(`klondike-best-draw${n}`);
+    if (raw == null) continue;
+    const v = parseInt(raw, 10);
+    if (Number.isFinite(v)) {
+      const stats = store.get('stats') || Gamebox.emptyStats();
+      const m = Object.assign({ played: 0, won: 0, streak: 0, maxStreak: 0, best: null, total: 0, last: null }, stats.modes[`draw${n}`]);
+      if (m.best == null || v < m.best) m.best = v;
+      stats.modes[`draw${n}`] = m;
+      store.set('stats', stats);
+    }
+    Gamebox.removeRaw(`klondike-best-draw${n}`);
+  }
+
   const $ = (id) => document.getElementById(id);
   const els = {
     table: $('table'),
+    tabs: [...document.querySelectorAll('.tab[data-mode]')],
     newGame: $('new-game'),
     draw: $('draw'),
+    drawLabel: $('draw-label'),
     undo: $('undo'),
     hint: $('hint'),
     auto: $('auto'),
+    modeName: $('mode-name'),
     moves: $('moves'),
     time: $('time'),
     best: $('best'),
     bestStat: $('best-stat'),
     status: $('status'),
     result: $('result'),
-    resultStats: $('result-stats'),
-    resultBest: $('result-best'),
-    again: $('again'),
   };
 
   const SLIDE = 240;       // card slide in ms; matches the CSS transition
   const AUTO_STEP = 95;    // time between cards while auto-completing
-  const DRAW_KEY = 'klondike-draw';
+  const HISTORY_KEPT = 300; // undo steps saved for a reload
 
-  const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = () => Gamebox.reducedMotion;
 
+  let mode = 'free';      // 'free' or 'daily'
+  let dailyKey = null;    // date of the daily deal on the table
   let st = null;          // game state (see Klondike.deal)
   let history = [];       // earlier states, for undo
-  let startedAt = null;   // when the first move was made
-  let finalSeconds = 0;
-  let clock = null;
   let won = false;
+  let over = false;       // the game has ended (won, or the daily given up); the table is read-only
+  let hinted = false;     // a hint was used: no best time from this game
+  let stuck = false;      // the "No moves left" card is showing
   let autoTimer = null;
   let finale = null;      // the running finishing animation
   let drag = null;        // a press or drag in progress
   let hintTimer = null;
   let geo = null;         // card size and pile positions
+  let hideResult = () => { els.result.hidden = true; };
+  let lastTap = null;     // for double-tap detection
+
+  // Keyboard play: a cursor on a pile (and a card within a tableau pile), and cards picked up.
+  let cursor = { pile: 't0', index: null };
+  let held = null;        // { from, n }
 
   const cardEls = new Map();  // card id -> element
   const slotEls = {};         // pile name -> outline element
 
-  // ---------- storage
+  const clock = Gamebox.timer((secs) => { els.time.textContent = Gamebox.formatTime(secs); });
 
-  function load(key) {
-    try { return localStorage.getItem(key); } catch (_) { return null; }
+  const modeId = () => (mode === 'daily' ? 'daily' : `draw${st ? st.draw : 1}`);
+  const saveName = () => (mode === 'daily' ? 'game-daily' : 'game-free');
+  const started = () => !!st && !over && (st.moves > 0 || history.length > 0);
+
+  // ---------- saving
+
+  function saveGame() {
+    if (!st) return;
+    store.set(saveName(), {
+      st: Klondike.encode(st),
+      h: history.slice(-HISTORY_KEPT).map(Klondike.encode),
+      t: Math.floor(clock.seconds()),
+      hinted,
+      over,
+      won,
+      date: mode === 'daily' ? dailyKey : null,
+    });
   }
 
-  function save(key, value) {
-    try { localStorage.setItem(key, value); } catch (_) { /* not kept; the game still works */ }
-  }
-
-  const bestKey = () => `klondike-best-draw${st.draw}`;
-
-  function loadBest() {
-    const v = parseInt(load(bestKey()), 10);
-    return Number.isFinite(v) ? v : null;
+  function restore(saved) {
+    try {
+      st = Klondike.decode(saved.st);
+      history = (saved.h || []).map(Klondike.decode);
+    } catch (_) {
+      return false;
+    }
+    hinted = !!saved.hinted;
+    over = !!saved.over;
+    won = !!saved.won;
+    clock.reset(saved.t || 0);
+    return true;
   }
 
   // ---------- elements
@@ -395,6 +641,8 @@
     corner.append(el('span', 'rank', Klondike.rankLabel(card)), el('span', 'suit', Klondike.SUIT_SYMBOL[card.s]));
     c.append(corner, el('span', 'pip', Klondike.SUIT_SYMBOL[card.s]));
     c.dataset.id = Klondike.id(card);
+    c.setAttribute('role', 'button');
+    c.tabIndex = -1;
     return c;
   }
 
@@ -402,6 +650,8 @@
     for (const name of ['s', ...Klondike.FOUNDATIONS, ...Klondike.TABLEAU]) {
       const s = el('div', 'slot' + (name === 's' ? ' stock' : ''), name[0] === 'f' ? 'A' : '');
       s.dataset.pile = name;
+      s.setAttribute('role', 'button');
+      s.tabIndex = -1;
       slotEls[name] = s;
       els.table.append(s);
     }
@@ -433,7 +683,8 @@
       colX: (i) => pad + i * (cw + gap),
       fanDown: Math.round(ch * (narrow ? 0.1 : 0.11)),
       fanUp: Math.round(ch * (narrow ? 0.27 : 0.25)),
-      wasteFan: Math.round(cw * (narrow ? 0.2 : 0.24)),
+      // Wide enough to show rank and suit (stacked) of the covered Draw 3 cards, even "10".
+      wasteFan: Math.round(cw * (narrow ? 0.4 : 0.3)),
     };
   }
 
@@ -452,23 +703,25 @@
     }
     const ys = [];
     let y = 0;
-    pile.forEach((c, i) => {
+    pile.forEach((c) => {
       ys.push(Math.round(y));
       y += c.up ? fu : fd;
     });
     return ys;
   }
 
-  /** Where every card goes: id -> { x, y, z, up }. */
+  /** Where every card goes: id -> { x, y, z, up, under, fan }. */
   function placeCards() {
     const pos = new Map();
     // `under`: hidden under the same place's top cards, so its shadow would only darken the stack.
-    const put = (card, x, y, z, under = false) => pos.set(Klondike.id(card), { x, y, z, up: card.up, under });
+    const put = (card, x, y, z, under = false, fan = false) => pos.set(Klondike.id(card), { x, y, z, up: card.up, under, fan });
     st.stock.forEach((c, i) => put(c, geo.colX(0), geo.top, i + 1, i < st.stock.length - 2));
     const shown = st.draw === 3 ? 3 : 1;
     st.waste.forEach((c, i) => {
       const k = Math.max(0, i - (st.waste.length - shown));
-      put(c, geo.colX(1) + k * geo.wasteFan, geo.top, i + 1, i < st.waste.length - shown - 1);
+      // Covered cards of a Draw 3 fan show their corner as a column: rank over suit.
+      const fan = shown === 3 && i >= st.waste.length - shown && i < st.waste.length - 1;
+      put(c, geo.colX(1) + k * geo.wasteFan, geo.top, i + 1, i < st.waste.length - shown - 1, fan);
     });
     st.found.forEach((p, f) => p.forEach((c, i) => put(c, geo.colX(3 + f), geo.top, i + 1, i < p.length - 2)));
     let bottom = 0;
@@ -495,7 +748,9 @@
     t.style.setProperty('--ch', geo.ch + 'px');
 
     const { pos, bottom } = placeCards();
-    const tall = Math.max(bottom, Math.min(geo.avail, geo.ch + 6 * geo.fanDown + 6 * geo.fanUp), geo.ch * 2.2);
+    // Room for a few more face-up cards than the deal, not for the longest possible pile:
+    // the table grows when a pile gets long, so the felt is not half empty at the start.
+    const tall = Math.max(bottom + geo.fanUp, Math.min(geo.avail, geo.ch + 6 * geo.fanDown + 2 * geo.fanUp), geo.ch * 2.2);
     t.style.height = Math.ceil(geo.tabY + tall + geo.pad) + 'px';
 
     for (const name in slotEls) {
@@ -517,6 +772,7 @@
       e.classList.toggle('down', !p.up);
       e.classList.toggle('up', p.up);
       e.classList.toggle('under', p.under);
+      e.classList.toggle('fan', p.fan);
       e.classList.toggle('stock-card', !p.up && st.stock.length > 0 && id === Klondike.id(st.stock[st.stock.length - 1]));
       const moved = e._x !== p.x || e._y !== p.y;
       const delay = opts.delay ? opts.delay(id) : 0;
@@ -541,37 +797,41 @@
       void t.offsetWidth; // apply the jump before turning transitions back on
       for (const e of cardEls.values()) e.style.transition = '';
     }
+    renderLabels();
     renderInfo();
+  }
+
+  /** Screen reader names for cards and empty places, and the keyboard cursor. */
+  function renderLabels() {
+    for (const [id, e] of cardEls) {
+      const loc = Klondike.locate(st, id);
+      const card = Klondike.pile(st, loc.pile)[loc.index];
+      let label = card.up ? Klondike.cardName(card) : 'Face-down card';
+      if (loc.pile === 's') label = `Stock, ${st.stock.length} cards: draw`;
+      else if (loc.pile === 'w') label += ', waste';
+      else if (loc.pile[0] === 'f') label += ', foundation';
+      e.setAttribute('aria-label', label);
+    }
+    slotEls.s.setAttribute('aria-label', st.waste.length ? 'Stock is empty: turn the waste over' : 'Stock is empty');
+    Klondike.FOUNDATIONS.forEach((f, i) => slotEls[f].setAttribute('aria-label', `Foundation ${i + 1}, empty`));
+    Klondike.TABLEAU.forEach((t, i) => slotEls[t].setAttribute('aria-label', `Pile ${i + 1}, empty`));
+    const heldIds = held ? Klondike.pile(st, held.from).slice(-held.n).map(Klondike.id) : [];
+    for (const [id, e] of cardEls) e.classList.toggle('held', heldIds.includes(id));
+    placeCursor(false);
   }
 
   function renderInfo() {
     els.moves.textContent = String(st.moves);
-    els.undo.disabled = history.length === 0 || won;
-    els.hint.disabled = won;
-    els.auto.hidden = won || autoTimer !== null || !Klondike.canAutoComplete(st);
-    const best = loadBest();
-    els.bestStat.hidden = best === null;
-    if (best !== null) els.best.textContent = Klondike.formatTime(best);
-    updateTime();
-  }
-
-  // ---------- clock
-
-  const seconds = () => (won ? finalSeconds : startedAt === null ? 0 : (Date.now() - startedAt) / 1000);
-
-  function updateTime() {
-    els.time.textContent = Klondike.formatTime(seconds());
-  }
-
-  function startClock() {
-    if (startedAt !== null) return;
-    startedAt = Date.now();
-    clock = setInterval(updateTime, 500);
-  }
-
-  function stopClock() {
-    clearInterval(clock);
-    clock = null;
+    els.undo.disabled = history.length === 0 || over;
+    els.hint.disabled = over;
+    els.newGame.disabled = mode === 'daily' && over;
+    els.auto.hidden = over || autoTimer !== null || !Klondike.canAutoComplete(st);
+    els.modeName.hidden = mode !== 'daily';
+    els.modeName.textContent = `Daily #${Gamebox.dayNumber(dailyKey || Gamebox.today())}`;
+    const best = Gamebox.best(modeId());
+    els.bestStat.hidden = best == null;
+    if (best != null) els.best.textContent = Gamebox.formatTime(best);
+    els.time.textContent = Gamebox.formatTime(clock.seconds());
   }
 
   // ---------- playing
@@ -582,29 +842,37 @@
 
   /** Make a move. Returns false (and changes nothing) if it is not allowed. */
   function act(action, opts = {}) {
-    if (won) return false;
+    if (over) return false;
     const next = Klondike.apply(st, action);
     if (!next) return false;
     history.push(st);
     st = next;
-    startClock();
+    held = null;
+    clock.start();
     clearHint();
+    if (stuck) closeStuck();
     render(opts);
+    Gamebox.sound(action.type === 'move' ? 'place' : 'deal');
     if (Klondike.isWon(st)) {
       win();
-    } else if (!autoTimer) {
-      setStatus(Klondike.canAutoComplete(st) ? 'Every card is face up: auto-complete is ready.' : '');
+    } else {
+      if (!autoTimer) setStatus(Klondike.canAutoComplete(st) ? 'Every card is face up: auto-complete is ready.' : '');
+      if (!autoTimer && Klondike.isStuck(st)) showStuck();
     }
+    saveGame();
     return true;
   }
 
   function undo() {
-    if (won || finale || !history.length) return;
+    if (over || finale || !history.length) return;
     stopAuto();
     st = history.pop();
+    held = null;
     clearHint();
+    if (stuck) closeStuck();
     setStatus('');
     render();
+    saveGame();
   }
 
   function clickStock() {
@@ -613,6 +881,7 @@
   }
 
   function shake(ids) {
+    Gamebox.sound('error');
     for (const id of ids) {
       const e = cardEls.get(id);
       e.classList.remove('nope');
@@ -622,16 +891,17 @@
     }
   }
 
-  function startAuto() {
-    if (autoTimer || !Klondike.canAutoComplete(st)) return;
+  /** Play moves one after another with a short pause, e.g. auto-complete. `next(st)` gives the next move. */
+  function runSteps(next) {
+    if (autoTimer || over) return;
     setStatus('');
     const step = () => {
-      const m = Klondike.autoStep(st);
+      const m = next(st);
       if (!m || !act(m)) stopAuto();
       if (won) stopAuto();
     };
     if (reducedMotion()) {
-      while (!won && Klondike.autoStep(st)) step();
+      while (!over && next(st) && act(next(st))) { /* all at once */ }
       return;
     }
     autoTimer = setInterval(step, AUTO_STEP);
@@ -639,11 +909,26 @@
     step();
   }
 
+  function startAuto() {
+    if (Klondike.canAutoComplete(st)) runSteps(Klondike.autoStep);
+  }
+
+  /** Double-click or double-tap: every card that can safely go up goes to its foundation. */
+  function collectSafe() {
+    if (over || finale) return;
+    if (!Klondike.safeStep(st)) {
+      setStatus('No card is safe to send up yet.');
+      return;
+    }
+    runSteps(Klondike.safeStep);
+  }
+
   function stopAuto() {
     if (!autoTimer) return;
     clearInterval(autoTimer);
     autoTimer = null;
     renderInfo();
+    if (!over && Klondike.isStuck(st)) showStuck();
   }
 
   // ---------- hints
@@ -660,13 +945,16 @@
   }
 
   function showHint() {
-    if (won || finale) return;
+    if (over || finale) return;
     clearHint();
-    const h = Klondike.hint(st);
-    if (!h) {
-      setStatus('No useful moves left. Undo, or start a new game.');
+    if (Klondike.isStuck(st)) {
+      showStuck();
       return;
     }
+    const h = Klondike.hint(st);
+    if (!h) return;
+    hinted = true;
+    saveGame();
     const marks = [];
     if (h.type === 'draw' || h.type === 'recycle') {
       marks.push(topEl('s'));
@@ -684,16 +972,56 @@
     hintTimer = setTimeout(clearHint, 1800);
   }
 
-  // ---------- pointer: tap to auto-move, drag to move
+  // ---------- dead end
+
+  function showStuck() {
+    if (stuck || over) return;
+    stuck = true;
+    clock.stop();
+    Gamebox.sound('lose');
+    setStatus('');
+    const actions = [{ label: 'Undo', onClick: () => { closeStuck(); undo(); } }];
+    if (mode === 'daily') {
+      actions.push({ label: 'Restart', onClick: () => { closeStuck(); restartDaily(); } });
+      actions.push({ label: 'Give up', primary: true, onClick: giveUpDaily });
+    } else {
+      actions.push({ label: 'New game', primary: true, onClick: () => { recordLoss(); dealNew(); } });
+    }
+    actions.push({ label: 'Keep looking', onClick: closeStuck });
+    hideResult = Gamebox.showResult(els.result, {
+      title: 'No moves left',
+      tone: 'lose',
+      lines: ['Turning the stock over again will not help.'],
+      actions,
+    });
+  }
+
+  function closeStuck() {
+    stuck = false;
+    hideResult();
+    if (!over && started()) clock.start();
+  }
+
+  // ---------- pointer: tap to auto-move, drag to move, double-tap to send safe cards up
 
   function tablePoint(e) {
     const r = els.table.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
+  /** True if this tap is the second of a double tap. */
+  function doubleTap(p) {
+    const now = performance.now();
+    const isDouble = lastTap && now - lastTap.t < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30;
+    lastTap = isDouble ? null : { t: now, x: p.x, y: p.y };
+    return isDouble;
+  }
+
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (won || finale || drag) return;
+    if (over || finale || drag || stuck) return;
+    if (e.target.closest('.result-card')) return;
+    held = null;
     const cardEl = e.target.closest('.card');
     const slotEl = e.target.closest('.slot');
     if (!cardEl && slotEl && slotEl.dataset.pile === 's') {
@@ -702,7 +1030,10 @@
       clickStock();
       return;
     }
-    if (!cardEl) return;
+    if (!cardEl) {
+      if (doubleTap(tablePoint(e))) collectSafe();
+      return;
+    }
     const loc = Klondike.locate(st, cardEl.dataset.id);
     if (!loc) return;
     if (loc.pile === 's') {
@@ -792,39 +1123,187 @@
     drag = null;
     markDrop(null);
     if (!d.moved) {
+      if (e.type === 'pointerup' && doubleTap(d.start)) {
+        collectSafe();
+        return;
+      }
       const m = Klondike.bestMove(st, d.from, d.n);
       if (!m || !act(m)) shake(d.ids);
       return;
     }
+    lastTap = null;
     d.ids.forEach((id) => cardEls.get(id).classList.remove('dragging'));
     const to = e.type === 'pointerup' ? dropTarget(d) : null;
     // Dropped cards slide from where they were let go, on top of the others.
     if (!to || !act({ type: 'move', from: d.from, n: d.n, to }, { raise: d.ids })) render({ raise: d.ids });
   }
 
+  // ---------- keyboard play
+
+  // Piles in Tab order; the top row has a gap in column 2.
+  const PILE_ORDER = ['s', 'w', ...Klondike.FOUNDATIONS, ...Klondike.TABLEAU];
+  const TOP_ROW = ['s', 'w', null, 'f0', 'f1', 'f2', 'f3'];
+  const column = (name) => (name[0] === 't' ? +name.slice(1) : TOP_ROW.indexOf(name));
+
+  /** Index of the cursor's card in its pile (tableau only can point below the top). */
+  function cursorIndex() {
+    const pile = Klondike.pile(st, cursor.pile);
+    if (cursor.pile[0] !== 't' || cursor.index == null) return pile.length - 1;
+    const firstUp = pile.findIndex((c) => c.up);
+    return Math.max(firstUp < 0 ? pile.length - 1 : firstUp, Math.min(cursor.index, pile.length - 1));
+  }
+
+  function cursorEl() {
+    const pile = Klondike.pile(st, cursor.pile);
+    const i = cursorIndex();
+    return i >= 0 ? cardEls.get(Klondike.id(pile[i])) : slotEls[cursor.pile];
+  }
+
+  /** Roving tabindex: only the cursor's element is in the Tab order. Focus it if asked. */
+  function placeCursor(focus) {
+    const target = cursorEl();
+    for (const e of [...cardEls.values(), ...Object.values(slotEls)]) {
+      if (e !== target && e.tabIndex !== -1) e.tabIndex = -1;
+    }
+    target.tabIndex = 0;
+    if (focus) target.focus({ preventScroll: false });
+  }
+
+  function moveCursor(pile, index = null) {
+    cursor = { pile, index };
+    placeCursor(true);
+  }
+
+  function onTableKey(e) {
+    if (Gamebox.ignoreKey(e) || over || finale || stuck) return;
+    if (!e.target.closest || !e.target.closest('.card, .slot')) return;
+    const k = e.key;
+    const col = column(cursor.pile);
+    const top = cursor.pile[0] !== 't';
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      const dir = k === 'ArrowLeft' ? -1 : 1;
+      if (top) {
+        let c = col + dir;
+        while (c >= 0 && c < 7 && !TOP_ROW[c]) c += dir;
+        if (c >= 0 && c < 7) moveCursor(TOP_ROW[c]);
+      } else if (col + dir >= 0 && col + dir < 7) {
+        moveCursor(Klondike.TABLEAU[col + dir]);
+      }
+    } else if (k === 'ArrowDown') {
+      if (top) moveCursor(Klondike.TABLEAU[col]);
+      else {
+        const pile = Klondike.pile(st, cursor.pile);
+        moveCursor(cursor.pile, Math.min(pile.length - 1, cursorIndex() + 1));
+      }
+    } else if (k === 'ArrowUp') {
+      if (top) return;
+      const pile = Klondike.pile(st, cursor.pile);
+      const firstUp = pile.findIndex((c) => c.up);
+      const i = cursorIndex();
+      if (!held && firstUp >= 0 && i > firstUp) moveCursor(cursor.pile, i - 1);
+      else moveCursor(TOP_ROW[col] || 'w');
+    } else if (k === 'Tab') {
+      const i = PILE_ORDER.indexOf(cursor.pile) + (e.shiftKey ? -1 : 1);
+      if (i < 0 || i >= PILE_ORDER.length) return; // let Tab leave the table
+      moveCursor(PILE_ORDER[i]);
+    } else if (k === 'Enter' || k === ' ') {
+      keySelect();
+    } else if (k === 'Escape') {
+      if (!held) return;
+      held = null;
+      setStatus('');
+      renderLabels();
+    } else {
+      return;
+    }
+    e.preventDefault();
+  }
+
+  /** Enter or Space: pick up the cards at the cursor, or put the held cards down here. */
+  function keySelect() {
+    stopAuto();
+    if (held) {
+      const h = held;
+      held = null;
+      const move = cursor.pile === h.from ? Klondike.bestMove(st, h.from, h.n) : { type: 'move', from: h.from, n: h.n, to: cursor.pile };
+      const ids = Klondike.pile(st, h.from).slice(-h.n).map(Klondike.id);
+      if (move && act(move)) {
+        cursor = { pile: h.from, index: null };
+        placeCursor(true);
+      } else {
+        shake(ids);
+        setStatus('');
+        renderLabels();
+      }
+      return;
+    }
+    if (cursor.pile === 's') {
+      clickStock();
+      placeCursor(true);
+      return;
+    }
+    const pile = Klondike.pile(st, cursor.pile);
+    const i = cursorIndex();
+    if (i < 0) return;
+    const n = pile.length - i;
+    if (!Klondike.canPick(st, cursor.pile, n)) {
+      shake([Klondike.id(pile[i])]);
+      return;
+    }
+    held = { from: cursor.pile, n };
+    setStatus(`Holding ${Klondike.cardName(pile[i])}${n > 1 ? ` and ${n - 1} more` : ''}. Choose a pile and press Enter; Enter here sends it to the best place, Escape puts it back.`);
+    renderLabels();
+  }
+
   // ---------- the finish
+
+  function recordWin() {
+    const secs = Math.max(1, Math.round(clock.seconds()));
+    const daily = mode === 'daily';
+    const text = `Klondike #${Gamebox.dayNumber(dailyKey || Gamebox.today())} 🃏 ${Gamebox.formatTime(secs)} · ${st.moves} moves`;
+    const res = Gamebox.record({ mode: modeId(), won: true, value: secs, daily: daily ? dailyKey : null, text: daily ? text : null, noBest: hinted });
+    return { secs, res, text };
+  }
+
+  function recordLoss() {
+    if (!started()) return;
+    Gamebox.record({ mode: modeId(), won: false, daily: mode === 'daily' ? dailyKey : null });
+  }
+
+  let winInfo = null;
 
   function win() {
     won = true;
-    finalSeconds = Math.floor((Date.now() - (startedAt || Date.now())) / 1000);
-    stopClock();
+    over = true;
+    clock.stop();
     stopAuto();
     clearHint();
-    const best = loadBest();
-    const newBest = best === null || finalSeconds < best;
-    if (newBest) save(bestKey(), String(finalSeconds));
-    els.resultStats.textContent = `${st.moves} moves · ${Klondike.formatTime(finalSeconds)}`;
-    els.resultBest.textContent = newBest ? 'New best time!' : `Best time ${Klondike.formatTime(best)}`;
-    els.resultBest.className = newBest ? 'new-best' : '';
-    setStatus('You win!');
+    winInfo = recordWin();
+    setStatus('');
     renderInfo();
-    if (reducedMotion()) showResult();
+    saveGame();
+    Gamebox.sound('win');
+    if (reducedMotion()) showWinCard();
     else setTimeout(() => { if (won && !finale) celebrate(); }, SLIDE + 120);
   }
 
-  function showResult() {
-    els.result.hidden = false;
-    els.again.focus({ preventScroll: true });
+  function showWinCard() {
+    const { secs, res, text } = winInfo;
+    const daily = mode === 'daily';
+    const lines = [`${Gamebox.formatTime(secs)} · ${st.moves} moves`];
+    if (hinted) lines.push('Hints used, so this time does not count as a best.');
+    else if (!res.newBest && res.best != null && res.best !== secs) lines.push(`Best time ${Gamebox.formatTime(res.best)}`);
+    hideResult = Gamebox.showResult(els.result, {
+      badge: '🃏',
+      title: daily ? 'Daily solved!' : 'You win!',
+      lines,
+      newBest: res.newBest,
+      newBestText: 'New best time!',
+      share: daily ? `${text}${res.dailyStreak > 1 ? ` 🔥${res.dailyStreak}` : ''}` : null,
+      actions: daily
+        ? [{ label: 'Free play', primary: true, onClick: () => switchMode('free') }]
+        : [{ label: 'New game', primary: true, onClick: dealNew }],
+    });
   }
 
   function roundRect(ctx, x, y, w, h, r) {
@@ -975,7 +1454,7 @@
       canvas.classList.add('fade');
       setTimeout(() => canvas.remove(), 650);
       finale = null;
-      showResult();
+      showWinCard();
     }
 
     finale = { raf: requestAnimationFrame(frame), end };
@@ -983,27 +1462,38 @@
     window.addEventListener('keydown', skip, true);
   }
 
-  // ---------- new game
 
-  function newGame() {
+  // ---------- new games, the daily deal and modes
+
+  /** Clear everything about the game on the table. */
+  function resetPlay() {
     if (finale) finale.end();
     stopAuto();
-    stopClock();
     clearHint();
     drag = null;
+    held = null;
     won = false;
+    over = false;
+    hinted = false;
+    stuck = false;
     history = [];
-    startedAt = null;
-    finalSeconds = 0;
-    els.result.hidden = true;
+    winInfo = null;
+    hideResult();
     setStatus('');
     for (const e of cardEls.values()) e.classList.remove('launched', 'dragging');
-    st = Klondike.deal(Math.random, els.draw.value === '3' ? 3 : 1);
+    clock.reset(0);
+  }
+
+  /** Put a fresh deal on the table, the cards flying out from the stock. */
+  function startDeal(deal) {
+    resetPlay();
+    st = deal;
+    saveGame();
+    Gamebox.sound('deal');
     if (reducedMotion() || !geo) {
       render({ instant: true });
       return;
     }
-    // Deal: every card starts on the stock, then the tableau cards fly out one by one.
     const real = st;
     st = { ...st, stock: [...st.tab.flat().map((c) => ({ ...c, up: false })), ...st.stock], tab: [[], [], [], [], [], [], []] };
     render({ instant: true });
@@ -1016,11 +1506,131 @@
     render({ delay: (id) => (order.has(id) ? order.get(id) * 28 : 0) });
   }
 
+  function dealNew() {
+    startDeal(Klondike.deal(Math.random, +els.draw.value === 3 ? 3 : 1));
+  }
+
+  /** The daily deal of a date; the solver's pick is remembered so it runs once a day. */
+  function dailyDealFor(key) {
+    const cached = store.get('daily-deal');
+    if (cached && cached.date === key) return Klondike.deal(cached.seed, 1);
+    const d = Klondike.dailyDeal(key);
+    store.set('daily-deal', { date: key, seed: d.seed });
+    return Klondike.deal(d.seed, 1);
+  }
+
+  function restartDaily() {
+    startDeal(dailyDealFor(dailyKey));
+  }
+
+  function giveUpDaily() {
+    recordLoss();
+    over = true;
+    clock.stop();
+    stuck = false;
+    renderInfo();
+    saveGame();
+    showDailyDone();
+  }
+
+  /** The card over a finished daily: its result, a share button, and the way to free play. */
+  function showDailyDone() {
+    const r = Gamebox.dailyToday();
+    const solved = !!(r && r.won);
+    const streak = Gamebox.currentDailyStreak(Gamebox.loadStats());
+    hideResult = Gamebox.showResult(els.result, {
+      badge: solved ? '🃏' : null,
+      title: solved ? 'Daily solved!' : 'Daily over',
+      tone: solved ? 'win' : 'lose',
+      lines: [solved && r.value != null ? `Solved in ${Gamebox.formatTime(r.value)}` : 'Better luck tomorrow.', 'A new deal comes at midnight.'],
+      share: solved && r.text ? `${r.text}${streak > 1 ? ` 🔥${streak}` : ''}` : null,
+      actions: [{ label: 'Free play', primary: true, onClick: () => switchMode('free') }],
+    });
+  }
+
+  function loadDaily() {
+    dailyKey = Gamebox.today();
+    const saved = store.get('game-daily');
+    resetPlay();
+    if (saved && saved.date === dailyKey && restore(saved)) {
+      render({ instant: true });
+      if (over) showDailyDone();
+      else if (Klondike.isStuck(st)) showStuck();
+      return;
+    }
+    if (Gamebox.dailyToday()) {
+      // Played today, but the table was not saved: show the deal, finished.
+      st = dailyDealFor(dailyKey);
+      over = true;
+      render({ instant: true });
+      showDailyDone();
+      return;
+    }
+    startDeal(dailyDealFor(dailyKey));
+  }
+
+  function loadFree() {
+    const saved = store.get('game-free');
+    resetPlay();
+    if (saved && !saved.over && restore(saved)) {
+      els.draw.value = String(st.draw);
+      render({ instant: true });
+      if (Klondike.isStuck(st)) showStuck();
+      return;
+    }
+    dealNew();
+  }
+
+  function switchMode(m) {
+    if (st) {
+      clock.stop();
+      saveGame(); // each mode keeps its own game
+    }
+    mode = m;
+    store.set('mode', m);
+    els.tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.mode === m)));
+    els.drawLabel.hidden = m === 'daily';
+    els.newGame.textContent = m === 'daily' ? 'Restart' : 'New game';
+    els.newGame.title = m === 'daily' ? 'Restart the daily deal (N)' : 'New game (N)';
+    if (m === 'daily') loadDaily();
+    else loadFree();
+  }
+
+  async function onNewGame() {
+    if (finale) return;
+    if (started()) {
+      const daily = mode === 'daily';
+      const ok = await Gamebox.confirm(daily
+        ? { title: 'Restart the daily?', message: 'The same deal starts again from the beginning.', ok: 'Restart' }
+        : { title: 'Start a new game?', message: 'Your current game will be lost and counts as a loss.', ok: 'New game' });
+      if (!ok) return;
+      if (!daily) recordLoss();
+    } else if (mode === 'daily' && over) {
+      return; // a finished daily stays finished
+    }
+    if (mode === 'daily') restartDaily();
+    else dealNew();
+  }
+
+  async function onDrawChange() {
+    const n = +els.draw.value === 3 ? 3 : 1;
+    if (started()) {
+      const ok = await Gamebox.confirm({ title: `Switch to Draw ${n}?`, message: 'Your current game will be lost and counts as a loss.', ok: 'New game' });
+      if (!ok) {
+        els.draw.value = String(st.draw);
+        return;
+      }
+      recordLoss();
+    }
+    store.set('draw', n);
+    dealNew();
+  }
+
+
   // ---------- wiring
 
   build();
-  const savedDraw = load(DRAW_KEY);
-  if (savedDraw === '1' || savedDraw === '3') els.draw.value = savedDraw;
+  els.draw.value = String(store.get('draw', 1) === 3 ? 3 : 1);
 
   els.table.addEventListener('pointerdown', onPointerDown);
   els.table.addEventListener('pointermove', onPointerMove);
@@ -1028,28 +1638,54 @@
   els.table.addEventListener('pointercancel', onPointerUp);
   els.table.addEventListener('lostpointercapture', (e) => { if (drag && drag.moved) onPointerUp(e); else if (drag && e.pointerId === drag.id) drag = null; });
   els.table.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
+  els.table.addEventListener('keydown', onTableKey);
+  // Clicking a card or place with the mouse moves the keyboard cursor there too.
+  els.table.addEventListener('focusin', (e) => {
+    const c = e.target.closest('.card, .slot');
+    if (!c || !st) return;
+    const loc = c.dataset.id ? Klondike.locate(st, c.dataset.id) : { pile: c.dataset.pile, index: null };
+    if (loc && (loc.pile !== cursor.pile || (loc.pile[0] === 't' && loc.index !== cursorIndex()))) {
+      cursor = { pile: loc.pile, index: loc.pile[0] === 't' ? loc.index : null };
+      placeCursor(false);
+    }
+  });
 
-  els.newGame.addEventListener('click', newGame);
-  els.again.addEventListener('click', newGame);
+  els.newGame.addEventListener('click', onNewGame);
   els.undo.addEventListener('click', undo);
   els.hint.addEventListener('click', showHint);
   els.auto.addEventListener('click', startAuto);
-  els.draw.addEventListener('change', () => {
-    save(DRAW_KEY, els.draw.value);
-    newGame();
-  });
+  els.draw.addEventListener('change', onDrawChange);
+  els.tabs.forEach((t) => t.addEventListener('click', () => { if (t.dataset.mode !== mode && !finale) switchMode(t.dataset.mode); }));
 
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest && e.target.closest('input, select, textarea')) return;
+    if (Gamebox.ignoreKey(e, { allowModifiers: true })) return;
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) {
       e.preventDefault();
       undo();
-    } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (k === 'u') undo();
-      else if (k === 'h') showHint();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (k === 'u' || k === 'z') undo();
+    else if (k === 'h') showHint();
+    else if (k === 'n') onNewGame();
+    else if (k === 'a' && !els.auto.hidden) startAuto();
+    else if (k.startsWith('arrow') && !(e.target.closest && e.target.closest('#table')) && !over && !stuck) {
+      // Arrow keys anywhere start keyboard play on the table.
+      e.preventDefault();
+      placeCursor(true);
     }
   });
+
+  // Keep the timer and the table when the page is hidden or closed; a new day brings a new daily.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      saveGame();
+    } else if (mode === 'daily' && dailyKey !== Gamebox.today() && (!started() || over)) {
+      loadDaily();
+    }
+  });
+  window.addEventListener('pagehide', saveGame);
 
   // Lay the cards out again when the window or the table changes size.
   let lastSize = '';
@@ -1063,5 +1699,16 @@
   window.addEventListener('resize', relayout);
   if (window.ResizeObserver) new ResizeObserver(relayout).observe(els.table);
 
-  newGame();
+  // ?mode=daily (from the lobby) or ?mode=draw1 / draw3; otherwise the last mode used.
+  const asked = Gamebox.param('mode');
+  if (asked === 'draw1' || asked === 'draw3') {
+    // Only when no free game is in progress: a link never throws a started game away.
+    const saved = store.get('game-free');
+    if (!saved || saved.over || !saved.st || !saved.st.m) {
+      els.draw.value = asked.slice(4);
+      store.set('draw', +asked.slice(4));
+      if (saved && saved.st && saved.st.d !== +asked.slice(4)) store.remove('game-free');
+    }
+  }
+  switchMode(asked === 'daily' ? 'daily' : asked ? 'free' : store.get('mode', 'free') === 'daily' ? 'daily' : 'free');
 })();

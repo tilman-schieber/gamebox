@@ -1,6 +1,7 @@
 const assert = require('node:assert');
 const { test } = require('node:test');
 const K = require('./klondike.js');
+const Gamebox = require('../shared/gamebox.js');
 
 const c = (label, up = true) => {
   const m = /^(A|J|Q|K|\d+)([SHCD])$/.exec(label);
@@ -16,8 +17,8 @@ function state({ stock = [], waste = [], found = [[], [], [], []], tab = [[], []
     moves: 0,
     stock: cards(stock, false),
     waste: cards(waste, true),
-    found: found.map((p) => cards(p, true)),
-    tab: tab.map((p) => cards(p, true)),
+    found: [0, 1, 2, 3].map((i) => cards(found[i] || [], true)),
+    tab: [0, 1, 2, 3, 4, 5, 6].map((i) => cards(tab[i] || [], true)),
   };
 }
 
@@ -90,7 +91,7 @@ function randomAction(rng) {
 function playGreedy(seed, draw) {
   let st = K.deal(seed, draw);
   checkInvariants(st);
-  const rng = K.seeded(seed * 7 + 1);
+  const rng = Gamebox.rng(seed * 7 + 1);
   let idle = 0; // draws and recycles since the last card move
   for (let step = 0; step < 3000; step++) {
     // Random actions: accepted exactly when they are legal.
@@ -316,10 +317,74 @@ test('autoStep plays the lowest card first and finishes any auto-completable gam
   assert.strictEqual(guard, 52 - 18);
 });
 
-test('formatTime', () => {
-  assert.strictEqual(K.formatTime(0), '0:00');
-  assert.strictEqual(K.formatTime(65), '1:05');
-  assert.strictEqual(K.formatTime(3600), '60:00');
+test('cardName reads a card out', () => {
+  assert.strictEqual(K.cardName(c('7H')), '7 of hearts');
+  assert.strictEqual(K.cardName(c('QS')), 'Queen of spades');
+  assert.strictEqual(K.cardName(c('AD')), 'Ace of diamonds');
+});
+
+test('encode and decode keep a state exactly, face-down cards included', () => {
+  for (const seed of [1, 2, 3]) {
+    let st = K.deal(seed, seed === 2 ? 3 : 1);
+    for (let i = 0; i < 40 && K.hint(st); i++) st = K.apply(st, K.hint(st));
+    const code = K.encode(st);
+    assert.ok(JSON.stringify(code).length < 260, 'saved compactly');
+    assert.deepStrictEqual(K.decode(JSON.parse(JSON.stringify(code))), st);
+  }
+});
+
+test('isStuck: only when no pass through the stock gives a card move', () => {
+  // Fresh deals with something to do are not stuck.
+  assert.strictEqual(K.isStuck(state({ stock: ['5C'], tab: [['AS']] })), false);
+  // A waste card that fits somewhere after drawing: not stuck.
+  assert.strictEqual(K.isStuck(state({ stock: ['6H', '9C'], tab: [['-KD', '7S']] })), false);
+  // Nothing in the stock or on the tableau fits anywhere: stuck, though the hint still draws.
+  const dead = state({ stock: ['9C', '4D'], waste: ['JD'], tab: [['-AS', '7S'], ['-AH', '7C'], ['-2S', 'QH']] });
+  assert.deepStrictEqual(K.hint(dead), { type: 'draw' });
+  assert.strictEqual(K.isStuck(dead), true);
+  // Draw 3: a card that fits turns up when its group of three is drawn.
+  const later = state({ stock: ['6D', '9C', '4D', 'JD'], tab: [['-AS', '7S']], draw: 3 });
+  assert.strictEqual(K.isStuck(later), false);
+  // A won game is not stuck.
+  const done = state({ found: K.SUITS.map((s) => Array.from({ length: 13 }, (_, i) => K.label({ s, r: i + 1 }).replace(/[♠♥♣♦]/, '') + s)) });
+  assert.ok(K.isWon(done));
+  assert.strictEqual(K.isStuck(done), false);
+});
+
+test('safe moves to the foundations: low cards, and cards no lower card of the other colour needs', () => {
+  let st = state({ tab: [['2H'], ['3H'], ['3S']], found: [['AH'], ['AS'], [], []] });
+  assert.ok(K.isSafeToFound(st, c('2H')));
+  assert.ok(!K.isSafeToFound(st, c('3H')), 'the 2s of the black suits might still need the 3H');
+  assert.deepStrictEqual(K.safeStep(st), move('t0', 1, 'f0'));
+  st = state({ tab: [['3H']], found: [['AH', '2H'], ['AS', '2S'], ['AC', '2C'], []] });
+  assert.ok(K.isSafeToFound(st, c('3H')));
+  assert.deepStrictEqual(K.safeStep(st), move('t0', 1, 'f0'));
+  assert.strictEqual(K.safeStep(state({ tab: [['9H']] })), null);
+});
+
+test('the solver wins easy positions and always gives the same answer', () => {
+  // All face up: won at once.
+  assert.strictEqual(K.solve(state({ stock: ['AS'], tab: [['2S']] })).won, true);
+  // A buried card under a run that must move first.
+  const st = state({ stock: ['KH'], tab: [['-AS', 'QC'], ['-2S', 'KD']] });
+  assert.strictEqual(K.solve(st).won, true);
+  // Same input, same answer: no clock involved.
+  const deal = K.deal(12345, 1);
+  assert.deepStrictEqual(K.solve(deal), K.solve(deal));
+});
+
+test('dailyDeal: the same deal for a date everywhere, a different one the next day, Draw 1', () => {
+  const a = K.dailyDeal('2026-12-18');
+  const b = K.dailyDeal('2026-12-18');
+  const c2 = K.dailyDeal('2026-12-19');
+  assert.deepStrictEqual(a, b);
+  assert.notDeepStrictEqual(a.st.tab, c2.st.tab);
+  assert.strictEqual(a.st.draw, 1);
+  assert.deepStrictEqual(K.deal(a.seed, 1), a.st, 'the seed alone rebuilds the deal');
+  // Most days are found winnable within a few variants.
+  let solvable = 0;
+  for (let d = 1; d <= 20; d++) if (K.dailyDeal(`2027-01-${String(d).padStart(2, '0')}`).solvable) solvable++;
+  assert.ok(solvable >= 19);
 });
 
 test('greedy player: many seeded games keep every invariant and only legal moves are accepted', () => {
