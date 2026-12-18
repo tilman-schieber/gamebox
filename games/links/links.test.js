@@ -156,7 +156,29 @@ test('hints lay solution lines until the level is solved', () => {
   assert.strictEqual(L.hint(g), null);
 });
 
-test('formatTime', () => {
-  assert.strictEqual(L.formatTime(0), '0:00');
-  assert.strictEqual(L.formatTime(75.4), '1:15');
+test('the daily is the same for a seed, sized by weekday', () => {
+  const G = require('../shared/gamebox.js');
+  const key = '2026-12-18';
+  const wd = G.weekday(key);
+  const a = L.dailyPuzzle(wd, G.rng(G.dailySeed('links', key)));
+  const b = L.dailyPuzzle(wd, G.rng(G.dailySeed('links', key)));
+  assert.deepStrictEqual(a, b);
+  assert.strictEqual(a.n, L.dailySize(wd));
+  const c = L.dailyPuzzle(wd, G.rng(G.dailySeed('links', '2026-12-25')));
+  assert.notDeepStrictEqual(a.pairs, c.pairs);
+  for (let d = 0; d < 7; d++) assert.ok(L.SIZES.includes(L.dailySize(d)));
+});
+
+test('next unsolved skips solved levels and wraps', () => {
+  assert.strictEqual(L.nextUnsolved(0, new Set(), 5), 1);
+  assert.strictEqual(L.nextUnsolved(0, new Set([1, 2]), 5), 3);
+  assert.strictEqual(L.nextUnsolved(3, new Set([4, 1]), 5), 0);
+  assert.strictEqual(L.nextUnsolved(2, new Set([0, 1, 2, 3, 4]), 5), 3, 'all solved: just the next one');
+});
+
+test('symbols and path comparison', () => {
+  assert.strictEqual(L.symbol(0), 'A');
+  assert.strictEqual(L.symbol(13), 'N');
+  assert.ok(L.samePaths([[1, 2], []], [[1, 2], []]));
+  assert.ok(!L.samePaths([[1, 2], []], [[1], []]));
 });

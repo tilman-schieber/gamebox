@@ -392,9 +392,36 @@
       return { game: Links.applyDrag(game, { color: pick, path: game.solution[pick].slice() }), color: pick };
     },
 
-    formatTime(secs) {
-      const s = Math.max(0, Math.floor(secs));
-      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    // ---------- daily, progress, symbols
+
+    /** Board size of the daily by weekday (0 = Sunday): small early in the week, big at the weekend. */
+    DAILY_SIZES: [9, 5, 6, 7, 7, 8, 9],
+    dailySize(weekday) {
+      return Links.DAILY_SIZES[((weekday % 7) + 7) % 7];
+    },
+
+    /** The daily level: a size picked by weekday, generated from the day's random stream. */
+    dailyPuzzle(weekday, rand) {
+      return Links.generate(Links.dailySize(weekday), rand);
+    },
+
+    /** The first unsolved level after idx (wrapping round), or simply the next one if all are solved. */
+    nextUnsolved(idx, solved, total = LEVELS) {
+      for (let s = 1; s <= total; s++) {
+        const j = (idx + s) % total;
+        if (!solved.has(j)) return j;
+      }
+      return (idx + 1) % total;
+    },
+
+    /** Letter drawn on a pair's dots for players who cannot tell the colours apart. */
+    symbol(k) {
+      return String.fromCharCode(65 + (k % 26));
+    },
+
+    /** Did two sets of lines differ? Used to keep no-op drags out of the undo history. */
+    samePaths(a, b) {
+      return a.length === b.length && a.every((p, k) => p.length === b[k].length && p.every((c, i) => c === b[k][i]));
     },
   };
 
@@ -403,21 +430,36 @@
 
   // ---------- browser UI
 
+  const store = Gamebox.init({
+    id: 'links',
+    title: 'Glowline',
+    metric: { label: 'Best time', better: 'low', format: Gamebox.formatTime },
+    modes: (id) => (id === 'daily' ? 'Daily' : `${id}×${id}`),
+    daily: true,
+    // "Reset statistics" also forgets the per-level best times.
+    onReset: () => { store.remove('bests'); render(); },
+  });
+
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const U = 100; // board units per cell
   const PAD = 10;
   // Pair colours are the same in both themes so a level always looks the same.
   const COLORS = ['#ff3b5c', '#2f80ff', '#1fc46b', '#ffc21a', '#ff7a1a', '#9b5cff', '#12c8e0',
     '#ff5cc8', '#8fd01a', '#0fa89a', '#b5784a', '#5b5bf0', '#c0174e', '#7d8aa0'];
-  const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduceMotion = Gamebox.reducedMotion;
+  const HISTORY_MAX = 60;
 
   const $ = (id) => document.getElementById(id);
   const els = {
     size: $('size'), level: $('level'), prev: $('prev'), next: $('next'), hint: $('hint'), reset: $('reset'),
+    undo: $('undo'), symbols: $('symbols'), progress: $('progress'), dailyName: $('daily-name'),
     pairs: $('pairs'), fill: $('fill'), fillBar: $('fill-bar'), time: $('time'), best: $('best'), bestStat: $('best-stat'),
-    wrap: $('board-wrap'), board: $('board'), fx: $('fx'), loupe: $('loupe'), status: $('status'),
+    wrap: $('board-wrap'), board: $('board'), fx: $('fx'), loupe: $('loupe'), status: $('status'), result: $('result'),
+    tabs: [...document.querySelectorAll('.tab[data-mode]')],
   };
 
+  let mode = 'practice'; // or 'daily'
+  let dailyKey = null;   // date of the daily on the board
   let n = 7;
   let levelIdx = 0;
   let game = null; // committed state
@@ -425,40 +467,98 @@
   let drag = null;
   let dragPointer = null;
   let cursor = 0;
+  let lastCell = 0; // where the last line ended: the win ripple starts here
   let keyDrawing = false;
   let showCursor = false;
-  let startedAt = 0;
-  let elapsed = 0;
-  let ticker = null;
   let won = false;
   let hintsUsed = 0;
+  let history = []; // earlier paths, for undo
   let combo = 0;
   let lastLinkAt = 0;
   let resultTimer = null;
-  let resultEl = null;
+  let hideResult = null;
   const shapes = {}; // svg elements
+  const timer = Gamebox.timer((secs) => { els.time.textContent = Gamebox.formatTime(secs); });
 
   // ---------- storage
 
-  function load(key) {
-    try { return localStorage.getItem(key); } catch { return null; }
-  }
-  function save(key, value) {
-    try { localStorage.setItem(key, value); } catch { /* storage unavailable: not kept */ }
-  }
+  // Old un-namespaced keys from before Gamebox: fold them into this game's store once.
+  (function migrate() {
+    store.migrate('links-size', 'size', (v) => parseInt(v, 10) || null);
+    const solved = store.get('solved', {});
+    const levels = store.get('levels', {});
+    const bests = store.get('bests', {});
+    let stats = null;
+    for (const size of SIZES) {
+      const rawSolved = Gamebox.readRaw(`links-solved-${size}`);
+      if (rawSolved != null) {
+        try { solved[size] = [...new Set([...(solved[size] || []), ...JSON.parse(rawSolved)])].sort((a, b) => a - b); } catch { /* broken: skip */ }
+        Gamebox.removeRaw(`links-solved-${size}`);
+      }
+      const rawLevel = Gamebox.readRaw(`links-level-${size}`);
+      if (rawLevel != null) {
+        if (levels[size] == null && Number.isFinite(parseInt(rawLevel, 10))) levels[size] = parseInt(rawLevel, 10);
+        Gamebox.removeRaw(`links-level-${size}`);
+      }
+      for (let lv = 0; lv < LEVELS; lv++) {
+        const raw = Gamebox.readRaw(`links-best-${size}-${lv}`);
+        if (raw == null) continue;
+        const v = parseInt(raw, 10);
+        const key = `${size}-${lv}`;
+        if (Number.isFinite(v) && (bests[key] == null || v < bests[key])) bests[key] = v;
+        Gamebox.removeRaw(`links-best-${size}-${lv}`);
+        // The fastest level of a size becomes that size's best time in the stats.
+        if (Number.isFinite(v)) {
+          stats = stats || Gamebox.loadStats();
+          const m = stats.modes[size] || (stats.modes[size] = { played: 0, won: 0, streak: 0, maxStreak: 0, best: null, total: 0, last: null });
+          if (m.best == null || v < m.best) m.best = v;
+        }
+      }
+    }
+    store.set('solved', solved);
+    store.set('levels', levels);
+    store.set('bests', bests);
+    if (stats) store.set('stats', stats);
+  })();
+
   function solvedSet(size) {
-    try { return new Set(JSON.parse(load(`links-solved-${size}`)) || []); } catch { return new Set(); }
+    return new Set(store.get('solved', {})[size] || []);
   }
   function markSolved(size, idx) {
-    const s = solvedSet(size);
+    const all = store.get('solved', {});
+    const s = new Set(all[size] || []);
     s.add(idx);
-    save(`links-solved-${size}`, JSON.stringify([...s].sort((a, b) => a - b)));
+    all[size] = [...s].sort((a, b) => a - b);
+    store.set('solved', all);
   }
-  const bestKey = () => `links-best-${n}-${levelIdx}`;
+  const bestKey = () => `${n}-${levelIdx}`;
   function loadBest() {
-    const v = parseInt(load(bestKey()), 10);
+    if (mode === 'daily') return null;
+    const v = store.get('bests', {})[bestKey()];
     return Number.isFinite(v) ? v : null;
   }
+  function saveBest(secs) {
+    const all = store.get('bests', {});
+    all[bestKey()] = secs;
+    store.set('bests', all);
+  }
+
+  const progressName = () => (mode === 'daily' ? 'daily-progress' : 'practice-progress');
+  /** Keep the board, time, hints and undo history so a reload carries on. */
+  function saveProgress() {
+    if (!game) return;
+    const data = {
+      n, level: levelIdx, date: dailyKey, paths: game.paths, secs: Math.floor(timer.seconds()),
+      hints: hintsUsed, history: history.slice(-20), won, last: lastCell,
+    };
+    // An untouched practice level needs no saving; the daily always keeps its date.
+    if (mode === 'practice' && !won && !started()) store.remove(progressName());
+    else store.set(progressName(), data);
+  }
+
+  /** Has the player done anything on this board? */
+  const started = () => timer.seconds() > 0 || game.paths.some((p) => p.length) || history.length > 0;
+  const inProgress = () => !won && started();
 
   // ---------- svg helpers
 
@@ -475,6 +575,12 @@
     return path.map((c, k) => `${k ? 'L' : 'M'}${cx(c)} ${cy(c)}`).join(' ');
   }
   const colorOf = (k) => COLORS[k % COLORS.length];
+  // Dark letters on light dots, white on dark ones.
+  function inkOn(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    const lum = 0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255);
+    return lum > 150 ? '#1b1b1b' : '#ffffff';
+  }
 
   // ---------- build and render
 
@@ -500,7 +606,7 @@
     shapes.line = [];
     shapes.shine = [];
     shapes.dots = [];
-    game.pairs.forEach(([a, b], k) => {
+    game.pairs.forEach((_, k) => {
       const color = colorOf(k);
       shapes.glow.push(el('path', { class: 'glow', stroke: color }, glowG));
       const g = el('g', { class: 'line' }, linesG);
@@ -511,14 +617,13 @@
     const dotsG = el('g', { class: 'dots' }, scene);
     game.pairs.forEach(([a, b], k) => {
       const color = colorOf(k);
-      const pair = [];
       for (const c of [a, b]) {
         const g = el('g', { class: 'dot', transform: `translate(${cx(c)} ${cy(c)})` }, dotsG);
         const inner = el('g', { class: 'dot-inner' }, g);
         el('circle', { r: 36, class: 'dot-ring', stroke: color }, inner);
         el('circle', { r: 27, fill: color, class: 'dot-core' }, inner);
         el('circle', { r: 8, cx: -8, cy: -9, class: 'dot-shine' }, inner);
-        pair.push(inner);
+        el('text', { class: 'dot-symbol', fill: inkOn(color), y: 1 }, inner).textContent = Links.symbol(k);
         shapes.dots[c] = { g, inner, k };
       }
     });
@@ -528,13 +633,6 @@
     els.loupe.innerHTML = '';
     shapes.loupeSvg = el('svg', { viewBox: '0 0 100 100' }, els.loupe);
     el('use', { href: '#lk-scene' }, shapes.loupeSvg);
-
-    resultEl = document.createElement('div');
-    resultEl.className = 'result-card';
-    resultEl.setAttribute('role', 'status');
-    resultEl.hidden = true;
-    els.wrap.querySelector('.result-card')?.remove();
-    els.wrap.appendChild(resultEl);
   }
 
   function render() {
@@ -579,25 +677,10 @@
     els.fillBar.style.width = `${fill}%`;
     const best = loadBest();
     els.bestStat.hidden = best === null;
-    if (best !== null) els.best.textContent = Links.formatTime(best);
+    if (best !== null) els.best.textContent = Gamebox.formatTime(best);
     els.hint.disabled = won;
-    renderTime();
-  }
-
-  function renderTime() {
-    const secs = ticker ? (Date.now() - startedAt) / 1000 : elapsed;
-    els.time.textContent = Links.formatTime(secs);
-  }
-
-  function startTimer() {
-    if (ticker || won) return;
-    startedAt = Date.now() - elapsed * 1000;
-    ticker = setInterval(renderTime, 250);
-  }
-  function stopTimer() {
-    if (ticker) elapsed = Math.floor((Date.now() - startedAt) / 1000);
-    clearInterval(ticker);
-    ticker = null;
+    els.reset.disabled = won || !game.paths.some((p) => p.length);
+    els.undo.disabled = won || history.length === 0;
   }
 
   // ---------- juice
@@ -697,6 +780,7 @@
     combo = now - lastLinkAt < 3500 ? combo + 1 : 1;
     lastLinkAt = now;
     popText(end, combo > 1 ? `Combo ×${combo}` : 'Linked!', color, combo > 1);
+    Gamebox.sound('pop');
     if (navigator.vibrate && dragPointer === 'touch') navigator.vibrate(15);
   }
 
@@ -717,7 +801,7 @@
     const d = Links.beginDrag(game, i);
     if (!d) return false;
     drag = d;
-    startTimer();
+    timer.start();
     say('');
     const dot = shapes.dots[d.path[d.path.length - 1]];
     if (dot) bounce(dot.inner, 1.25, 300);
@@ -770,14 +854,23 @@
     return false;
   }
 
+  function pushHistory() {
+    history.push(game.paths);
+    if (history.length > HISTORY_MAX) history.shift();
+  }
+
   function commit() {
     if (!drag) return;
-    game = Links.applyDrag(game, drag);
+    const next = Links.applyDrag(game, drag);
+    lastCell = drag.path[drag.path.length - 1];
+    if (!Links.samePaths(next.paths, game.paths)) pushHistory();
+    game = next;
     view = game;
     drag = null;
     keyDrawing = false;
     hideLoupe();
     render();
+    saveProgress();
     if (!won && Links.connectedCount(game) === game.pairs.length && !Links.isSolved(game)) {
       say('Every pair is linked — now fill the empty cells.');
     }
@@ -802,7 +895,7 @@
     let x = clientX - wrapBox.left - size / 2;
     let y = clientY - wrapBox.top - size - 46;
     if (y < -size / 2) y = clientY - wrapBox.top + 46; // near the top: show below the finger
-    x = Math.max(-8, Math.min(wrapBox.width - size + 8, x));
+    x = Math.max(0, Math.min(wrapBox.width - size, x));
     els.loupe.style.transform = `translate(${x}px, ${y}px)`;
     els.loupe.hidden = false;
   }
@@ -837,7 +930,7 @@
   els.board.addEventListener('contextmenu', (e) => e.preventDefault());
 
   els.board.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (Gamebox.ignoreKey(e)) return;
     const r = Math.floor(cursor / n);
     const c = cursor % n;
     const moves = { ArrowUp: [r - 1, c], ArrowDown: [r + 1, c], ArrowLeft: [r, c - 1], ArrowRight: [r, c + 1] };
@@ -871,12 +964,19 @@
     render();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('select')) return;
-    if (e.key === 'h' || e.key === 'H') hint();
-    else if (e.key === 'c' || e.key === 'C') clearBoard();
+    if (Gamebox.ignoreKey(e, { allowModifiers: true }) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+      // Only Ctrl/Cmd+Z is ours; Ctrl+C must stay copy, not clear.
+      if (key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      return;
+    }
+    if (key === 'h') hint();
+    else if (key === 'c') clearBoard();
+    else if (key === 'u' || key === 'z') undo();
   });
 
-  // ---------- hint, clear, win
+  // ---------- hint, clear, undo, win
 
   function hint() {
     if (won) return;
@@ -884,7 +984,8 @@
     const res = Links.hint(game);
     if (!res) return;
     hintsUsed++;
-    startTimer();
+    timer.start();
+    pushHistory();
     const before = view;
     game = res.game;
     view = game;
@@ -895,33 +996,65 @@
     }
     pulseAlong(res.color);
     const p = game.paths[res.color];
+    lastCell = p[p.length - 1];
     for (const c of p) tick(c);
     for (const c of game.pairs[res.color]) bounce(shapes.dots[c].inner, 1.3);
     popText(p[Math.floor(p.length / 2)], 'Hint', colorOf(res.color));
+    Gamebox.sound('pop');
     say(`Hints used: ${hintsUsed}`);
     if (Links.isSolved(game)) finish();
+    else saveProgress();
   }
 
   function clearBoard() {
-    if (won) return;
+    if (won || !game.paths.some((p) => p.length)) return;
     cancel();
+    pushHistory();
     game = { ...game, paths: game.pairs.map(() => []) };
+    view = game;
+    say('Board cleared — Undo brings it back.');
+    render();
+    saveProgress();
+  }
+
+  function undo() {
+    if (won || !history.length) return;
+    cancel();
+    game = { ...game, paths: history.pop() };
     view = game;
     say('');
     render();
+    saveProgress();
   }
 
   function finish() {
     won = true;
-    stopTimer();
-    const best = loadBest();
-    const newBest = hintsUsed === 0 && (best === null || elapsed < best);
-    if (newBest) save(bestKey(), String(elapsed));
-    markSolved(n, levelIdx);
-    fillLevels();
+    timer.stop();
+    const secs = Math.floor(timer.seconds());
+    let levelBest = false;
+    if (mode === 'practice') {
+      const best = loadBest();
+      levelBest = hintsUsed === 0 && best !== null && secs < best;
+      if (hintsUsed === 0 && (best === null || secs < best)) saveBest(secs);
+      markSolved(n, levelIdx);
+      fillLevels();
+    }
+    const share = mode === 'daily'
+      ? `Glowline #${Gamebox.dayNumber(dailyKey)} ✨ ${Gamebox.formatTime(secs)}${hintsUsed ? ` 💡${hintsUsed}` : ''}`
+      : null;
+    const rec = Gamebox.record({
+      mode: mode === 'daily' ? 'daily' : String(n),
+      won: true,
+      value: secs,
+      daily: mode === 'daily' ? dailyKey : undefined,
+      text: share,
+      noBest: hintsUsed > 0,
+    });
+    saveProgress();
     render();
+    Gamebox.sound('win');
     // Ripple outward from the last cell drawn.
-    const origin = cursor;
+    const origin = lastCell;
     const delays = [];
     shapes.cells.forEach((r, i) => {
       const d = Math.abs(Math.floor(i / n) - Math.floor(origin / n)) + Math.abs((i % n) - (origin % n));
@@ -946,39 +1079,44 @@
       }, far * 55 + 200);
     }
     say('');
-    resultTimer = setTimeout(() => showResult(newBest), reduceMotion ? 200 : far * 55 + 800);
+    resultTimer = setTimeout(() => showResult({ secs, newBest: rec.newBest, levelBest, streak: rec.dailyStreak, share }),
+      reduceMotion ? 200 : far * 55 + 800);
   }
 
-  function showResult(newBest) {
+  function showResult({ secs, newBest, levelBest, streak, share }) {
+    const hints = hintsUsed ? `${hintsUsed} hint${hintsUsed > 1 ? 's' : ''} used` : '';
+    if (mode === 'daily') {
+      hideResult = Gamebox.showResult(els.result, {
+        title: hintsUsed ? 'Linked up!' : 'Perfect flow!',
+        lines: [
+          `Daily #${Gamebox.dayNumber(dailyKey)} · ${n}×${n} in ${Gamebox.formatTime(secs)}`,
+          [hints, streak ? `🔥 ${streak} day streak` : ''].filter(Boolean).join(' · '),
+          'Come back tomorrow for a new one.',
+        ],
+        newBest,
+        share: share && streak ? `${share} 🔥${streak}` : share,
+        actions: [{ label: 'Practice', primary: true, onClick: () => setMode('practice') }],
+      });
+      return;
+    }
     const best = loadBest();
-    resultEl.innerHTML = '';
-    const h = document.createElement('h2');
-    h.textContent = hintsUsed ? 'Linked up!' : 'Perfect flow!';
-    const p = document.createElement('p');
-    p.textContent = `Level ${levelIdx + 1} · ${n}×${n} in ${Links.formatTime(elapsed)}`;
-    const p2 = document.createElement('p');
-    p2.className = 'result-best';
-    if (hintsUsed) p2.textContent = `${hintsUsed} hint${hintsUsed > 1 ? 's' : ''} used${best !== null ? ` · best ${Links.formatTime(best)}` : ''}`;
-    else p2.textContent = newBest ? 'New best time!' : `Best ${Links.formatTime(best)}`;
-    const row = document.createElement('div');
-    row.className = 'result-actions';
-    const again = document.createElement('button');
-    again.type = 'button';
-    again.className = 'btn ghost';
-    again.textContent = 'Replay';
-    again.addEventListener('click', () => startLevel(levelIdx));
-    const next = document.createElement('button');
-    next.type = 'button';
-    next.className = 'btn';
-    next.textContent = levelIdx + 1 < LEVELS ? 'Next level' : 'Back to 1';
-    next.addEventListener('click', () => startLevel((levelIdx + 1) % LEVELS));
-    row.append(again, next);
-    resultEl.append(h, p, p2, row);
-    resultEl.hidden = false;
-    next.focus();
+    const next = Links.nextUnsolved(levelIdx, solvedSet(n));
+    hideResult = Gamebox.showResult(els.result, {
+      title: hintsUsed ? 'Linked up!' : 'Perfect flow!',
+      lines: [
+        `Level ${levelIdx + 1} · ${n}×${n} in ${Gamebox.formatTime(secs)}`,
+        hints || (levelBest && !newBest ? 'New best time for this level' : best !== null && !newBest ? `Level best ${Gamebox.formatTime(best)}` : ''),
+      ],
+      newBest,
+      newBestText: `New best for ${n}×${n}!`,
+      actions: [
+        { label: next === levelIdx + 1 ? 'Next level' : `Next unsolved (level ${next + 1})`, primary: true, onClick: () => startLevel(next) },
+        { label: 'Replay', onClick: () => startLevel(levelIdx) },
+      ],
+    });
   }
 
-  // ---------- levels
+  // ---------- levels and modes
 
   function fillLevels() {
     const solved = solvedSet(n);
@@ -990,47 +1128,136 @@
       els.level.appendChild(o);
     }
     els.level.value = String(levelIdx);
+    els.progress.textContent = `${solved.size}/${LEVELS} solved`;
   }
 
-  function startLevel(idx) {
-    stopTimer();
+  /** Put a puzzle on the board, restoring saved progress if it is for this puzzle. */
+  function load(puzzle, saved) {
     clearTimeout(resultTimer);
-    levelIdx = Math.max(0, Math.min(LEVELS - 1, idx));
-    save('links-size', String(n));
-    save(`links-level-${n}`, String(levelIdx));
-    game = Links.newGame(Links.level(n, levelIdx));
-    view = game;
+    if (hideResult) hideResult();
+    els.result.hidden = true;
+    game = Links.newGame(puzzle);
     drag = null;
     keyDrawing = false;
     won = false;
-    elapsed = 0;
     hintsUsed = 0;
+    history = [];
     combo = 0;
+    lastCell = 0;
+    let secs = 0;
+    if (saved && Array.isArray(saved.paths) && saved.paths.length === game.pairs.length) {
+      game = { ...game, paths: saved.paths };
+      history = Array.isArray(saved.history) ? saved.history.filter((h) => h.length === game.pairs.length) : [];
+      hintsUsed = saved.hints || 0;
+      secs = saved.secs || 0;
+      lastCell = saved.last || 0;
+      won = !!saved.won && Links.isSolved(game);
+    }
+    view = game;
+    timer.reset(secs);
     cursor = Math.min(cursor, n * n - 1);
-    els.board.classList.remove('won');
-    els.board.style.setProperty('--n', n);
+    els.board.classList.toggle('won', won);
     els.fx.innerHTML = '';
-    say('');
+    say(hintsUsed && !won ? `Hints used: ${hintsUsed}` : '');
+    build();
+    render();
+  }
+
+  function startLevel(idx) {
+    mode = 'practice';
+    levelIdx = Math.max(0, Math.min(LEVELS - 1, idx));
+    store.set('size', n);
+    const levels = store.get('levels', {});
+    levels[n] = levelIdx;
+    store.set('levels', levels);
+    const saved = store.get('practice-progress');
+    const match = saved && saved.n === n && saved.level === levelIdx && !saved.won;
+    if (!match) store.remove('practice-progress');
     fillLevels();
     els.prev.disabled = levelIdx === 0;
     els.next.disabled = levelIdx === LEVELS - 1;
-    build();
-    render();
+    load(Links.level(n, levelIdx), match ? saved : null);
   }
 
   function startSize(size) {
     n = SIZES.includes(size) ? size : 7;
     els.size.value = String(n);
-    const saved = parseInt(load(`links-level-${n}`), 10);
+    const saved = store.get('levels', {})[n];
     startLevel(Number.isFinite(saved) ? saved : 0);
   }
 
-  els.size.addEventListener('change', () => startSize(Number(els.size.value)));
-  els.level.addEventListener('change', () => startLevel(Number(els.level.value)));
-  els.prev.addEventListener('click', () => startLevel(levelIdx - 1));
-  els.next.addEventListener('click', () => startLevel(levelIdx + 1));
+  let dailyCache = null;
+  function startDaily() {
+    mode = 'daily';
+    dailyKey = Gamebox.today();
+    let saved = store.get('daily-progress');
+    if (!saved || saved.date !== dailyKey) { saved = null; store.remove('daily-progress'); }
+    if (!dailyCache || dailyCache.key !== dailyKey) {
+      dailyCache = { key: dailyKey, puzzle: Links.dailyPuzzle(Gamebox.weekday(dailyKey), Gamebox.rng(Gamebox.dailySeed('links', dailyKey))) };
+    }
+    n = dailyCache.puzzle.n;
+    els.dailyName.textContent = `Daily #${Gamebox.dayNumber(dailyKey)}`;
+    load(dailyCache.puzzle, saved);
+    if (won) {
+      // Solved already today: show the result again rather than a fresh board.
+      const s = Gamebox.dailyToday();
+      const streak = Gamebox.currentDailyStreak(Gamebox.loadStats());
+      showResult({ secs: Math.floor(timer.seconds()), newBest: false, streak, share: s && s.text });
+    }
+  }
+
+  /** Swap between daily and practice; each keeps its own board, so nothing is lost. */
+  function setMode(m) {
+    if (game) saveProgress();
+    timer.stop();
+    store.set('mode', m);
+    document.body.classList.toggle('daily', m === 'daily');
+    for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
+    els.dailyName.hidden = m !== 'daily';
+    if (m === 'daily') startDaily();
+    else startSize(store.get('size', 5));
+  }
+
+  /** Leaving an unfinished level loses it: ask first. */
+  async function leaveOk() {
+    if (!game || !inProgress()) return true;
+    return Gamebox.confirm({ title: 'Start a new level?', message: 'Your current level will be lost.', ok: 'New level' });
+  }
+
+  async function goLevel(idx) {
+    if (idx === levelIdx || !(await leaveOk())) { els.level.value = String(levelIdx); return; }
+    store.remove('practice-progress');
+    startLevel(idx);
+  }
+
+  els.size.addEventListener('change', async () => {
+    if (!(await leaveOk())) { els.size.value = String(n); return; }
+    store.remove('practice-progress');
+    startSize(Number(els.size.value));
+  });
+  els.level.addEventListener('change', () => goLevel(Number(els.level.value)));
+  els.prev.addEventListener('click', () => goLevel(levelIdx - 1));
+  els.next.addEventListener('click', () => goLevel(levelIdx + 1));
   els.hint.addEventListener('click', hint);
   els.reset.addEventListener('click', clearBoard);
+  els.undo.addEventListener('click', undo);
+  for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); });
 
-  startSize(parseInt(load('links-size'), 10) || 5);
+  function setSymbols(on) {
+    els.board.classList.toggle('symbols', on);
+    els.symbols.setAttribute('aria-pressed', String(on));
+    store.set('symbols', on);
+  }
+  els.symbols.addEventListener('click', () => setSymbols(els.symbols.getAttribute('aria-pressed') !== 'true'));
+  setSymbols(!!store.get('symbols', false));
+
+  // Keep the time when the page goes away; after midnight, an idle daily becomes the new one.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { saveProgress(); return; }
+    if (mode === 'daily' && dailyKey !== Gamebox.today() && !inProgress()) startDaily();
+  });
+  window.addEventListener('pagehide', saveProgress);
+
+  const urlMode = Gamebox.param('mode');
+  setMode(urlMode === 'daily' || urlMode === 'practice' ? urlMode : store.get('mode', 'practice'));
 })();

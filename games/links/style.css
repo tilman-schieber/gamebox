@@ -25,39 +25,21 @@
   line-height: 1.1;
 }
 
-/* Pairs, fill, time and best time. */
-.stats {
+/* Daily hides the size and level pickers. */
+body.daily .practice-only { display: none; }
+
+.progress { color: var(--text-muted); font-weight: 600; opacity: 0.8; }
+.progress:not(:empty)::before { content: "· "; }
+
+.actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
 }
 
-.stat {
-  position: relative;
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  overflow: hidden;
-}
-
-.stat[hidden] { display: none; }
-
-.stat strong {
-  font-size: 1.05rem;
-  letter-spacing: normal;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
+/* The fill pill carries a progress bar along its bottom edge. */
+.fill-stat { position: relative; overflow: hidden; }
 
 .fill-stat strong { min-width: 3.2em; }
 
@@ -140,6 +122,15 @@
 .board .dot-shine { fill: rgb(255 255 255 / 0.55); }
 .board .dot.linked .dot-ring { opacity: 0.9; }
 .board .dot-inner { transform-box: fill-box; transform-origin: center; }
+.board .dot-symbol {
+  display: none;
+  font: 800 32px system-ui, sans-serif;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+.board.symbols .dot-symbol { display: inline; }
+.board.symbols .dot-shine { display: none; }
 
 .board .head {
   opacity: 0.28;
@@ -162,7 +153,9 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  overflow: visible;
+  /* Sparks fly out of the board but are clipped to it: no sideways scroll on phones. */
+  overflow: hidden;
+  border-radius: 18px;
   z-index: 5;
 }
 
@@ -212,7 +205,6 @@
 }
 
 .result-card { border-radius: 18px; }
-.result-card .result-best { color: var(--text-muted); }
 .result-card h2 {
   background: linear-gradient(90deg, #ff3b5c, #ffc21a 35%, #1fc46b 65%, #2f80ff);
   -webkit-background-clip: text;
@@ -220,8 +212,6 @@
   color: transparent;
   font-size: 2.3rem;
 }
-.result-actions { display: flex; gap: 10px; margin-top: 4px; }
-
 .status { min-height: 1.4em; font-size: 1rem; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -231,7 +221,8 @@
 
 @media (max-width: 520px) {
   .controls { gap: 8px; }
-  .controls .btn { padding: 9px 12px; }
+  .controls .btn, .actions .btn { padding: 9px 12px; }
+  .tab { padding: 7px 11px; }
   .controls select { padding-right: 28px; background-position: right 9px center; }
   .level-pick select { min-width: 70px; }
   .stats { gap: 5px; flex-wrap: nowrap; }
