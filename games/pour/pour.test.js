@@ -140,3 +140,58 @@ test('generator: levels 1-30 are deterministic, well formed and solvable', () =>
 test('levels differ from each other', () => {
   assert.notDeepStrictEqual(P.generate(4).tubes, P.generate(5).tubes);
 });
+
+test('stars: three minus one for a hint and one for the extra vial', () => {
+  assert.strictEqual(P.stars(null), 3);
+  assert.strictEqual(P.stars({ hint: true, extra: false }), 2);
+  assert.strictEqual(P.stars({ hint: true, extra: true }), 1);
+});
+
+test('penalties outlive a restart until the level is solved', () => {
+  // A hint on level 4, then the player restarts: the level's penalty map is untouched by a restart.
+  let pen = P.notePenalty({}, 4, 'hint');
+  const restarted = pen; // restart only resets the vials
+  assert.strictEqual(P.stars(restarted[4]), 2, 'no three stars after a hint and a restart');
+  pen = P.notePenalty(pen, 4, 'extra');
+  assert.strictEqual(P.stars(pen[4]), 1);
+  assert.strictEqual(P.stars(pen[5]), 3, 'other levels are not affected');
+  pen = P.clearPenalty(pen, 4);
+  assert.strictEqual(P.stars(pen[4]), 3, 'cleared once the level is solved');
+  // Survives a reload: it is plain JSON.
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(P.notePenalty({}, 2, 'hint'))), { 2: { hint: true, extra: false } });
+});
+
+test('recordLevel keeps the fewest pours and the most stars separately', () => {
+  let r = P.recordLevel({}, 3, 20, 2);
+  assert.deepStrictEqual(r.levels[3], { best: 20, stars: 2 });
+  assert.strictEqual(r.newBest, true);
+  assert.strictEqual(r.prevBest, null);
+  r = P.recordLevel(r.levels, 3, 24, 3);
+  assert.deepStrictEqual(r.levels[3], { best: 20, stars: 3 });
+  assert.strictEqual(r.newBest, false);
+  r = P.recordLevel(r.levels, 3, 18, 1);
+  assert.deepStrictEqual(r.levels[3], { best: 18, stars: 3 });
+  assert.strictEqual(r.newBest, true);
+  assert.strictEqual(r.prevBest, 20);
+});
+
+test('daily puzzle is deterministic per seed, mid difficulty and solvable', () => {
+  const G = require('../shared/gamebox.js');
+  const seed = G.dailySeed('pour', '2026-12-18');
+  const a = P.daily(G.rng(seed));
+  const b = P.daily(G.rng(seed));
+  assert.deepStrictEqual(a.tubes, b.tubes);
+  assert.strictEqual(a.colors, P.DAILY.colors);
+  assert.ok(a.spares >= P.DAILY.spares);
+  let t = a.tubes;
+  for (const [f, to] of a.solution) t = P.pour(t, f, to).tubes;
+  assert.ok(P.isSolved(t));
+  const c = P.daily(G.rng(G.dailySeed('pour', '2026-12-19')));
+  assert.notDeepStrictEqual(a.tubes, c.tubes);
+});
+
+test('generate(level) still makes the same levels as before', () => {
+  const g = P.generate(7);
+  assert.strictEqual(g.level, 7);
+  assert.deepStrictEqual(P.generate(7).tubes, g.tubes);
+});

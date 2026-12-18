@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pourtion</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -19,10 +20,19 @@
       <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="levels" aria-pressed="true">Levels</button>
+      </div>
+      <button id="pick" class="btn ghost" type="button">All levels</button>
+    </div>
+
     <div class="stats">
-      <p class="stat">Level <strong id="level">1</strong></p>
+      <p class="stat"><span id="level-label">Level</span> <strong id="level">1</strong></p>
       <p class="stat">Pours <strong id="moves">0</strong></p>
       <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+      <p class="stat stars-stat" id="stars-stat" hidden><strong id="stars"></strong></p>
       <p class="stat tight" id="tight" hidden>Tight brew</p>
     </div>
 
@@ -34,13 +44,13 @@
     <p id="status" class="status" role="status" aria-live="polite"></p>
 
     <div class="controls actions">
-      <button id="undo" class="btn ghost" type="button">↶ Undo</button>
-      <button id="restart" class="btn ghost" type="button">↺ Restart</button>
-      <button id="add" class="btn ghost" type="button">+ Vial</button>
-      <button id="hint" class="btn" type="button">Hint</button>
+      <button id="undo" class="btn ghost" type="button"><svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Undo</button>
+      <button id="restart" class="btn ghost" type="button"><svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Restart</button>
+      <button id="add" class="btn ghost" type="button"><svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Vial</button>
+      <button id="hint" class="btn ghost" type="button"><svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z"/></svg>Hint</button>
     </div>
 
-    <p class="help">Tap a vial to lift it, then tap another to pour. Potion only lands on its own colour or in an empty vial, as much as fits. Brew every vial into one colour. Each colour has its own symbol. Keys: <kbd>←</kbd><kbd>→</kbd> pick, <kbd>Space</kbd> lift/pour, <kbd>1</kbd>–<kbd>9</kbd> vial, <kbd>U</kbd> undo, <kbd>R</kbd> restart, <kbd>H</kbd> hint, <kbd>V</kbd> extra vial.</p>
+    <p class="help">Tap a vial, then another to pour onto the same colour or into an empty vial. Sort each colour into its own vial; hints and the extra vial cost a star. Keys: <kbd>1</kbd>–<kbd>9</kbd> vial, <kbd>U</kbd> undo, <kbd>R</kbd> restart, <kbd>H</kbd> hint, <kbd>V</kbd> extra vial, <kbd>N</kbd> next level.</p>
   </main>
 
   <script src="pour.js"></script>

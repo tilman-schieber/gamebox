@@ -208,25 +208,68 @@
     },
 
     /**
-     * The puzzle for a level number. Always the same for the same number, and
-     * checked by the solver. If no tight shuffle is found, one more spare vial
-     * is added.
+     * A solver-checked puzzle of `colors` colours from a random source. If no
+     * shuffle with this many spare vials is found, one more spare is added.
      */
-    generate(level) {
-      const lv = Math.max(1, Math.floor(level));
-      const { colors } = Pour.difficulty(lv);
-      let { spares } = Pour.difficulty(lv);
-      const random = rng(lv * 2654435761 + 12345);
+    build(colors, spares, random) {
       for (;;) {
         const tries = spares === 1 ? 300 : 400;
         for (let n = 0; n < tries; n++) {
           const tubes = Pour.shuffle(colors, spares, random);
           if (!Pour.acceptable(tubes)) continue;
           const solution = Pour.solve(tubes, { limit: spares === 1 ? 6000 : 40000 });
-          if (solution) return { level: lv, colors, spares, tubes, solution };
+          if (solution) return { colors, spares, tubes, solution };
         }
         spares++;
       }
+    },
+
+    /** The puzzle for a level number: always the same for the same number. */
+    generate(level) {
+      const lv = Math.max(1, Math.floor(level));
+      const { colors, spares } = Pour.difficulty(lv);
+      return { level: lv, ...Pour.build(colors, spares, rng(lv * 2654435761 + 12345)) };
+    },
+
+    /** The daily puzzle: middle difficulty (like levels 13-15), from the day's seeded random. */
+    DAILY: { colors: 7, spares: 2 },
+    daily(random) {
+      return { level: 0, ...Pour.build(Pour.DAILY.colors, Pour.DAILY.spares, random) };
+    },
+
+    /**
+     * Stars for a solve: three, minus one for any hint and one for the extra vial.
+     * `penalty` is { hint, extra } for the level and outlives restarts, so a
+     * restart cannot wash a hint away.
+     */
+    stars(penalty) {
+      return 3 - (penalty && penalty.hint ? 1 : 0) - (penalty && penalty.extra ? 1 : 0);
+    },
+
+    /** Penalties map { [level]: { hint, extra } } with one more noted. Returns a new map. */
+    notePenalty(map, level, kind) {
+      const cur = Object.assign({ hint: false, extra: false }, map && map[level]);
+      cur[kind] = true;
+      return { ...map, [level]: cur };
+    },
+
+    /** Penalties map without a level's entry: called when the level is solved. */
+    clearPenalty(map, level) {
+      const next = { ...map };
+      delete next[level];
+      return next;
+    },
+
+    /**
+     * Fold a solve into the per-level records { [level]: { best, stars } }:
+     * fewest pours and most stars, kept separately. Returns { levels, newBest, prevBest }.
+     */
+    recordLevel(levels, level, pours, stars) {
+      const prev = (levels && levels[level]) || {};
+      const prevBest = Number.isFinite(prev.best) ? prev.best : null;
+      const newBest = prevBest === null || pours < prevBest;
+      const rec = { best: newBest ? pours : prevBest, stars: Math.max(prev.stars || 0, stars) };
+      return { levels: { ...levels, [level]: rec }, newBest, prevBest };
     },
   };
 
@@ -266,20 +309,46 @@
     { hex: '#4d4d66', ink: LIGHT_INK, name: 'slate' },
   ];
 
-  const LS_LEVEL = 'pour-level';
-  const LS_SAVE = 'pour-save';
-  const bestKey = (lv) => `pour-best-${lv}`;
+  const store = Gamebox.init({
+    id: 'pour',
+    title: 'Pourtion',
+    metric: { label: 'Fewest pours', better: 'low', format: String },
+    modes: { levels: 'Levels cleared', daily: 'Daily' },
+    daily: true,
+    hideMetric: ['levels'], // a count of levels cleared; per-level bests are in the level picker
+  });
+
+  // Old keys from before Gamebox. The best pours per level move into one map.
+  (function migrate() {
+    store.migrate('pour-level', 'unlocked', (raw) => Math.max(1, parseInt(raw, 10) || 1));
+    store.migrate('pour-save', 'save', (raw) => (raw ? JSON.parse(raw) : null));
+    let keys = [];
+    try { keys = Object.keys(localStorage).filter((k) => /^pour-best-\d+$/.test(k)); } catch (_) { /* no storage */ }
+    if (!keys.length) return;
+    const levels = store.get('levels', {});
+    for (const k of keys) {
+      const lv = Number(k.slice('pour-best-'.length));
+      const v = parseInt(Gamebox.readRaw(k), 10);
+      if (Number.isFinite(v) && !(levels[lv] && levels[lv].best <= v)) levels[lv] = { ...levels[lv], best: v };
+      Gamebox.removeRaw(k);
+    }
+    store.set('levels', levels);
+  })();
 
   const $ = (id) => document.getElementById(id);
   const els = {
     board: $('board'), rack: $('rack'), fx: $('fx'), status: $('status'),
-    level: $('level'), moves: $('moves'), best: $('best'), bestStat: $('best-stat'), tight: $('tight'),
-    undo: $('undo'), restart: $('restart'), add: $('add'), hint: $('hint'),
+    levelLabel: $('level-label'), level: $('level'), moves: $('moves'), best: $('best'), bestStat: $('best-stat'),
+    starsStat: $('stars-stat'), stars: $('stars'), tight: $('tight'),
+    undo: $('undo'), restart: $('restart'), add: $('add'), hint: $('hint'), pick: $('pick'),
+    tabs: [...document.querySelectorAll('.tab')],
   };
-  const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = () => Gamebox.reducedMotion;
 
+  let mode = 'levels';    // 'levels' | 'daily'
+  let dailyDate = null;
   let puzzle = null;      // generated level: { level, colors, spares, tubes }
-  let game = null;        // { level, tubes, moves, history, extraUsed, hintsUsed, won }
+  let game = null;        // { level, tubes, moves, history, extraUsed, hintsUsed, penalty, won }
   let tubeEls = [];
   let perRow = 1;
   let selected = -1;
@@ -288,29 +357,32 @@
   let combo = 0;
   let hintMove = null;
   let resultEl = null;
+  let hideResult = () => {};
   let doneBefore = new Set();
 
   // ---------- storage
 
-  function load(key) {
-    try { return localStorage.getItem(key); } catch { return null; }
+  const levelRecords = () => store.get('levels', {}) || {};
+  const unlocked = () => Math.max(1, Number(store.get('unlocked')) || 1);
+
+  /** Hints and extra vials of the level being played; kept until it is solved. */
+  function penalty() {
+    if (mode === 'daily') return game.penalty;
+    return (store.get('penalty', {}) || {})[game.level] || { hint: false, extra: false };
   }
 
-  function save(key, value) {
-    try { localStorage.setItem(key, value); } catch { /* storage unavailable: not kept */ }
-  }
-
-  function loadBest(lv) {
-    const v = parseInt(load(bestKey(lv)), 10);
-    return Number.isFinite(v) ? v : null;
+  function notePenalty(kind) {
+    if (mode === 'daily') { game.penalty = { ...game.penalty, [kind]: true }; return; }
+    store.set('penalty', Pour.notePenalty(store.get('penalty', {}) || {}, game.level, kind));
   }
 
   function persist() {
-    save(LS_LEVEL, String(game.level));
-    save(LS_SAVE, JSON.stringify({
+    const data = {
       level: game.level, tubes: game.tubes, moves: game.moves, history: game.history.slice(-200),
       extraUsed: game.extraUsed, hintsUsed: game.hintsUsed,
-    }));
+    };
+    if (mode === 'daily') store.set('daily', { ...data, date: dailyDate, penalty: game.penalty, won: game.won });
+    else store.set('save', game.won ? null : data);
   }
 
   function validTubes(t) {
@@ -320,18 +392,22 @@
 
   // ---------- level setup
 
-  function startLevel(lv, restore) {
-    puzzle = Pour.generate(lv);
+  /** Show a puzzle: a level number, or the daily (puzzle given). `restore` is a saved game. */
+  function startPuzzle(p, restore) {
+    puzzle = p;
     game = {
-      level: lv, tubes: puzzle.tubes.map((t) => t.slice()), moves: 0, history: [],
-      extraUsed: false, hintsUsed: 0, won: false,
+      level: p.level, tubes: p.tubes.map((t) => t.slice()), moves: 0, history: [],
+      extraUsed: false, hintsUsed: 0, penalty: { hint: false, extra: false }, won: false,
     };
-    if (restore && restore.level === lv && validTubes(restore.tubes) && !Pour.isSolved(restore.tubes)) {
+    // A saved game is resumed only if it is the same set of colours (a solved state is the daily's end).
+    if (restore && restore.level === p.level && validTubes(restore.tubes) && restore.tubes.flat().length === p.tubes.flat().length) {
       game.tubes = restore.tubes;
       game.moves = Number(restore.moves) || 0;
       game.history = Array.isArray(restore.history) ? restore.history.filter(validTubes) : [];
       game.extraUsed = !!restore.extraUsed;
       game.hintsUsed = Number(restore.hintsUsed) || 0;
+      if (restore.penalty) game.penalty = { hint: !!restore.penalty.hint, extra: !!restore.penalty.extra };
+      game.won = Pour.isSolved(game.tubes);
     }
     selected = -1;
     combo = 0;
@@ -339,13 +415,91 @@
     busy = false;
     focusIdx = 0;
     els.fx.innerHTML = '';
+    hideResult();
     if (resultEl) resultEl.hidden = true;
     doneBefore = new Set(game.tubes.map((t, i) => (Pour.isComplete(t) ? i : -1)).filter((i) => i >= 0));
     lastWidth = els.board.clientWidth;
     build();
+    if (game.won) {
+      setStatus('');
+      showResult({});
+      return;
+    }
     persist();
-    const d = Pour.difficulty(lv);
-    setStatus(puzzle.spares === 1 ? 'Tight brew: just one spare vial!' : `Level ${lv}: ${d.colors} potions to sort.`);
+    if (mode === 'daily') setStatus(`Daily brew: ${p.colors} potions, the same for everyone today.`);
+    else setStatus(puzzle.spares === 1 ? 'Tight brew: just one spare vial!' : `Level ${p.level}: ${p.colors} potions to sort.`);
+  }
+
+  function startLevel(lv, restore = null) {
+    store.set('level', lv);
+    startPuzzle(Pour.generate(lv), restore);
+  }
+
+  function startDaily() {
+    const today = Gamebox.today();
+    dailyDate = today;
+    const saved = store.get('daily');
+    const p = Pour.daily(Gamebox.rng(Gamebox.dailySeed('pour', today)));
+    startPuzzle(p, saved && saved.date === today ? saved : null);
+  }
+
+  function setMode(m) {
+    if (busy) return;
+    if (game && !game.won) persist();
+    mode = m;
+    store.set('mode', m);
+    for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
+    els.pick.hidden = m === 'daily';
+    if (m === 'daily') { startDaily(); return; }
+    const saved = store.get('save');
+    const lv = Math.max(1, Number(saved && saved.level) || Number(store.get('level')) || unlocked());
+    startLevel(lv, saved);
+  }
+
+  /** Leaving a level with pours made loses them: ask first. */
+  async function okToLeave(title = 'Leave this level?') {
+    if (!game || game.won || !game.moves) return true;
+    return Gamebox.confirm({ title, message: 'Your pours on this level will be lost.', ok: 'Leave' });
+  }
+
+  // ---------- level map
+
+  function starText(n) {
+    return '★'.repeat(n) + '☆'.repeat(3 - n);
+  }
+
+  async function pickLevel() {
+    if (busy) return;
+    const records = levelRecords();
+    const top = unlocked();
+    const grid = document.createElement('div');
+    grid.className = 'level-grid';
+    let close = null;
+    for (let lv = 1; lv <= top; lv++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'level-btn' + (lv === game.level ? ' current' : '');
+      const r = records[lv];
+      const num = document.createElement('strong');
+      num.textContent = lv;
+      const st = document.createElement('span');
+      st.className = 'level-stars';
+      st.textContent = r && r.stars ? starText(r.stars) : (r ? '✓' : (lv === top ? 'New' : ''));
+      b.append(num, st);
+      b.setAttribute('aria-label', `Level ${lv}${r && r.stars ? `, ${r.stars} stars` : ''}`);
+      b.addEventListener('click', async () => {
+        close();
+        if (lv === game.level && !game.won) return;
+        if (await okToLeave()) {
+          store.set('save', null);
+          startLevel(lv);
+        }
+      });
+      grid.appendChild(b);
+    }
+    close = Gamebox.modal('Levels', grid, [{ label: 'Close' }]);
+    const cur = grid.querySelector('.current');
+    if (cur) cur.scrollIntoView({ block: 'nearest' });
   }
 
   // ---------- layout & rendering
@@ -470,14 +624,26 @@
   }
 
   function renderMeta() {
-    setNum(els.level, game.level);
+    if (mode === 'daily') {
+      els.levelLabel.textContent = 'Daily';
+      setNum(els.level, `#${Gamebox.dayNumber(dailyDate)}`);
+    } else {
+      els.levelLabel.textContent = 'Level';
+      setNum(els.level, game.level);
+    }
     setNum(els.moves, game.moves);
-    const best = loadBest(game.level);
+    const rec = mode === 'daily' ? null : levelRecords()[game.level];
+    const best = rec && Number.isFinite(rec.best) ? rec.best : null;
     els.bestStat.hidden = best === null;
     if (best !== null) els.best.textContent = best;
+    els.starsStat.hidden = !(rec && rec.stars);
+    if (rec && rec.stars) {
+      els.stars.textContent = starText(rec.stars);
+      els.starsStat.setAttribute('aria-label', `Best ${rec.stars} of 3 stars`);
+    }
     els.tight.hidden = puzzle.spares !== 1;
     els.undo.disabled = busy || game.won || !game.history.length;
-    els.restart.disabled = busy || (!game.moves && !game.extraUsed);
+    els.restart.disabled = busy || game.won || (!game.moves && !game.extraUsed);
     els.add.disabled = busy || game.won || game.extraUsed;
     els.hint.disabled = busy || game.won;
   }
@@ -672,6 +838,7 @@
     selected = -1;
     persist();
     renderMeta();
+    Gamebox.sound('move');
     if (!reduced()) await animatePour(from, to, before, res.amount);
     busy = false;
     if (needsLayout) {
@@ -687,9 +854,11 @@
   function afterPour(to) {
     const tube = game.tubes[to];
     const t = pos(tubeEls[to]);
+    const solved = Pour.isSolved(game.tubes);
     if (Pour.isComplete(tube) && !doneBefore.has(to)) {
       doneBefore.add(to);
       combo++;
+      if (!solved) Gamebox.sound('clear');
       restartAnim(tubeEls[to], 'just-done');
       const c = COLORS[tube[0]].hex;
       burst(t.x + t.w / 2, t.y, c, 16, { spread: t.w * 1.6, up: 30, cls: 'spark', duration: 800 });
@@ -699,7 +868,7 @@
     } else {
       combo = 0;
     }
-    if (Pour.isSolved(game.tubes)) {
+    if (solved) {
       win();
       return;
     }
@@ -716,9 +885,11 @@
     if (selected < 0) {
       if (!tube.length || Pour.isComplete(tube)) {
         restartAnim(tubeEls[i], 'shake');
+        Gamebox.sound('error');
         return;
       }
       selected = i;
+      Gamebox.sound('tap');
       renderTube(i);
       return;
     }
@@ -734,6 +905,7 @@
     // Not allowed: shake the target, and lift the tapped vial instead if it can pour.
     const prev = selected;
     restartAnim(tubeEls[i], 'shake');
+    Gamebox.sound('error');
     selected = tube.length && !Pour.isComplete(tube) ? i : -1;
     renderTube(prev);
     renderTube(i);
@@ -757,15 +929,26 @@
     }
   }
 
-  function restart() {
-    if (busy) return;
-    save(LS_SAVE, '');
-    startLevel(game.level, null);
+  /** Start the level over. Asks first when pours would be lost; hints and the extra vial still count. */
+  async function restart() {
+    if (busy || game.won || (!game.moves && !game.extraUsed)) return;
+    if (game.moves && !(await Gamebox.confirm({ title: 'Restart this level?', message: 'Your pours so far will be lost.', ok: 'Restart' }))) return;
+    if (mode === 'daily') {
+      const pen = game.penalty;
+      store.set('daily', null);
+      startDaily();
+      game.penalty = pen;
+      persist();
+    } else {
+      store.set('save', null);
+      startLevel(game.level);
+    }
   }
 
   function addVial() {
     if (busy || game.won || game.extraUsed) return;
     game.extraUsed = true;
+    notePenalty('extra');
     game.tubes.push([]);
     for (const h of game.history) h.push([]);
     clearHint();
@@ -774,7 +957,8 @@
     build();
     const el = tubeEls[tubeEls.length - 1];
     if (!reduced()) restartAnim(el, 'dropin');
-    setStatus('An extra vial! One per level.');
+    Gamebox.sound('place');
+    setStatus('An extra vial! One per level, and it costs a star.');
   }
 
   function hint() {
@@ -788,6 +972,7 @@
       return;
     }
     game.hintsUsed++;
+    notePenalty('hint');
     hintMove = move;
     persist();
     renderAll();
@@ -796,20 +981,34 @@
 
   // ---------- winning
 
-  function stars() {
-    return 3 - (game.extraUsed ? 1 : 0) - (game.hintsUsed ? 1 : 0);
+  function shareText(stars, streak) {
+    return `Pourtion #${Gamebox.dayNumber(dailyDate)} ${'⭐'.repeat(stars)} ${game.moves} pours${streak ? ` 🔥${streak}` : ''}`;
   }
 
   async function win() {
     game.won = true;
     busy = true;
-    const best = loadBest(game.level);
-    const newBest = best === null || game.moves < best;
-    if (newBest) save(bestKey(game.level), String(game.moves));
-    save(LS_LEVEL, String(game.level + 1));
-    save(LS_SAVE, '');
+    const pen = penalty();
+    const stars = Pour.stars(pen);
+    let info;
+    if (mode === 'daily') {
+      const after = Gamebox.applyResult(Gamebox.loadStats(), { mode: 'daily', won: true, value: game.moves, daily: Gamebox.today() });
+      const text = shareText(stars, Gamebox.currentDailyStreak(after.stats));
+      const rec = Gamebox.record({ mode: 'daily', won: true, value: game.moves, daily: true, text, noBest: pen.hint });
+      game.stars = stars;
+      info = { newBest: rec.newBest, stars };
+    } else {
+      Gamebox.record({ mode: 'levels', won: true });
+      const res = Pour.recordLevel(levelRecords(), game.level, game.moves, stars);
+      store.set('levels', res.levels);
+      store.set('penalty', Pour.clearPenalty(store.get('penalty', {}) || {}, game.level));
+      store.set('unlocked', Math.max(unlocked(), game.level + 1));
+      info = { newBest: res.newBest, prevBest: res.prevBest, stars };
+    }
+    persist();
     renderMeta();
     setStatus('');
+    Gamebox.sound('win');
     if (!reduced()) {
       tubeEls.forEach((el, i) => {
         el.style.setProperty('--d', `${i * 60}ms`);
@@ -827,16 +1026,16 @@
       }
       await wait(1000);
     }
-    showResult(newBest, best);
+    showResult(info);
   }
 
-  function showResult(newBest, oldBest) {
-    const n = stars();
-    resultEl.innerHTML = '';
-    const h = document.createElement('h2');
-    h.textContent = `Level ${game.level} brewed!`;
+  /** The result card. `info` is { newBest, prevBest } right after a win, {} when shown again. */
+  function showResult(info) {
+    const daily = mode === 'daily';
+    const n = info.stars != null ? info.stars : Pour.stars(penalty());
     const st = document.createElement('div');
     st.className = 'stars';
+    st.setAttribute('role', 'img');
     st.setAttribute('aria-label', `${n} of 3 stars`);
     for (let k = 0; k < 3; k++) {
       const s = document.createElement('span');
@@ -844,32 +1043,29 @@
       s.textContent = '★';
       st.appendChild(s);
     }
-    const p = document.createElement('p');
-    p.textContent = `${game.moves} pours`;
-    const p2 = document.createElement('p');
-    p2.className = `result-best${newBest ? ' new' : ''}`;
-    p2.textContent = newBest ? (oldBest === null ? 'First brew of this level!' : 'New best!') : `Best ${oldBest} pours`;
-    const p3 = document.createElement('p');
-    p3.className = 'result-best';
-    p3.textContent = n === 3 ? 'No hints, no extra vial. Perfect!' : 'Three stars: no hints and no extra vial.';
-    const buttons = document.createElement('div');
-    buttons.className = 'buttons';
-    const next = document.createElement('button');
-    next.type = 'button';
-    next.className = 'btn';
-    next.textContent = 'Next level ›';
-    next.addEventListener('click', () => startLevel(game.level + 1, null));
-    const again = document.createElement('button');
-    again.type = 'button';
-    again.className = 'btn ghost';
-    again.textContent = 'Replay';
-    again.addEventListener('click', () => startLevel(game.level, null));
-    buttons.append(again, next);
-    resultEl.append(h, st, p, p2, p3, buttons);
-    resultEl.hidden = false;
+    const lines = [`${game.moves} pours`];
+    if (!daily && info.prevBest != null && !info.newBest) lines.push(`Best ${info.prevBest} pours`);
+    lines.push(n === 3 ? 'No hints, no extra vial. Perfect!' : 'Three stars: no hints and no extra vial.');
+    if (daily) lines.push('A new brew arrives tomorrow.');
+    const today = daily && Gamebox.dailyToday();
+    const actions = daily
+      ? [{ label: 'Play levels', primary: true, onClick: () => setMode('levels') }]
+      : [
+        { label: 'Next level', primary: true, onClick: () => startLevel(game.level + 1) },
+        { label: 'Replay', onClick: () => startLevel(game.level) },
+        { label: 'Levels', onClick: pickLevel },
+      ];
+    hideResult = Gamebox.showResult(resultEl, {
+      title: daily ? `Daily #${Gamebox.dayNumber(dailyDate)} brewed!` : `Level ${game.level} brewed!`,
+      content: st,
+      lines,
+      newBest: !!info.newBest,
+      newBestText: !daily && info.prevBest == null ? 'First brew of this level!' : 'New best!',
+      share: daily ? (today && today.text) || shareText(n, 0) : null,
+      actions,
+    });
     busy = false;
     renderMeta();
-    next.focus();
   }
 
   // ---------- input
@@ -895,7 +1091,7 @@
 
   els.rack.addEventListener('keydown', (e) => {
     const i = tubeIndex(e.target);
-    if (i < 0 || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (i < 0 || Gamebox.ignoreKey(e)) return;
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -perRow, ArrowDown: perRow }[e.key];
     if (step) {
       e.preventDefault();
@@ -907,11 +1103,10 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.target.closest && e.target.closest('select, input, textarea')) return;
+    if (Gamebox.ignoreKey(e)) return;
     const k = e.key.toLowerCase();
     if (game.won) {
-      if (k === 'n') startLevel(game.level + 1, null);
+      if (k === 'n' && mode === 'levels' && !busy) startLevel(game.level + 1);
       return;
     }
     if (/^[1-9]$/.test(k) || k === '0') {
@@ -941,8 +1136,15 @@
   els.restart.addEventListener('click', restart);
   els.add.addEventListener('click', addVial);
   els.hint.addEventListener('click', hint);
+  els.pick.addEventListener('click', pickLevel);
+  for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); });
 
-  // Re-flow the vials when the board width changes (rotation, window resize).
+  // A new day: bring in the new daily unless yesterday's brew is still under way.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || mode !== 'daily' || busy || dailyDate === Gamebox.today()) return;
+    if (game.won || !game.moves) startDaily();
+  });
+
   // Re-flow the vials when the board width changes (rotation, window resize).
   // A zero-height sentinel is observed so rebuilding never feeds back into the observer.
   let lastWidth = 0;
@@ -966,8 +1168,6 @@
 
   // ---------- start
 
-  let saved = null;
-  try { saved = JSON.parse(load(LS_SAVE) || 'null'); } catch { saved = null; }
-  const startLv = Math.max(1, parseInt(load(LS_LEVEL), 10) || 1);
-  startLevel(startLv, saved);
+  const param = Gamebox.param('mode');
+  setMode(param === 'daily' || param === 'levels' ? param : (store.get('mode') === 'daily' ? 'daily' : 'levels'));
 })();
