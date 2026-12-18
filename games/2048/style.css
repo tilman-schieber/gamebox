@@ -2,76 +2,22 @@
   --gap: 12px;
 }
 
-* { box-sizing: border-box; }
+/* The board is the page: keep it a comfortable square on wide screens. */
+.container { max-width: 500px; }
 
-html, body {
-  margin: 0;
-  height: 100%;
-}
+.actions { display: flex; justify-content: center; gap: 8px; }
+.actions:has(> [hidden]:only-child) { display: none; }
 
-body {
-  font-family: "Clear Sans", "Helvetica Neue", Arial, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 24px 12px;
-}
-
-.container {
-  width: 100%;
-  max-width: 500px;
-}
-
-/* ---------- header ---------- */
-
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.logo {
-  margin: 0;
-  font-size: 64px;
-  font-weight: 800;
-  line-height: 1;
-  color: var(--text-strong);
-  letter-spacing: -1px;
-}
-
-.scores {
-  display: flex;
-  gap: 8px;
-}
-
-.score-box {
-  background: var(--board);
-  color: var(--on-board);
-  border-radius: var(--radius);
-  padding: 6px 14px;
-  min-width: 84px;
-  text-align: center;
-}
-
-.score-box .label {
-  display: block;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  opacity: 0.85;
-}
-
-.score-box { position: relative; }
+/* The score pill carries the rising "+N". */
+.score-stat { position: relative; }
 
 .score-float {
   position: absolute;
   left: 0;
   right: 0;
-  top: 18px;
-  font-size: 22px;
+  top: 4px;
+  text-align: center;
+  font-size: 20px;
   font-weight: 800;
   color: var(--text-strong);
   pointer-events: none;
@@ -80,53 +26,8 @@ body {
 
 @keyframes score-float {
   from { transform: translateY(0); opacity: 1; }
-  to   { transform: translateY(-36px); opacity: 0; }
+  to   { transform: translateY(-32px); opacity: 0; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .score-float { display: none; }
-}
-
-.score-box .value {
-  display: block;
-  font-size: 24px;
-  font-weight: 700;
-}
-
-/* ---------- toolbar ---------- */
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.hint {
-  margin: 0;
-  font-size: 16px;
-}
-
-.toolbar-buttons {
-  display: flex;
-  gap: 8px;
-}
-
-.btn {
-  font: inherit;
-  font-weight: 700;
-  background: var(--accent);
-  color: var(--on-accent);
-  border: none;
-  border-radius: var(--radius);
-  padding: 10px 18px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.btn:hover { background: var(--accent-hover); }
-.btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* ---------- board ---------- */
 
@@ -197,11 +98,13 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .score-float { display: none; }
   .tile { transition: none; }
   .tile-new, .tile-merge { animation: none; }
 }
 
-/* Tile colours are fixed across themes so the numbers stay recognisable. */
+/* Tile colours are fixed across themes so the numbers stay recognisable,
+   except the pale 2 and 4, which glare on the dark board. */
 .tile-2    { background: #eee4da; color: #776e65; }
 .tile-4    { background: #ede0c8; color: #776e65; }
 .tile-8    { background: #f2b179; }
@@ -215,6 +118,9 @@ body {
 .tile-2048 { background: #edc22e; font-size: 32px; }
 .tile-super { background: #3c3a32; font-size: 28px; }
 
+:root[data-theme="dark"] .tile-2 { background: #9c9083; color: #2a2825; }
+:root[data-theme="dark"] .tile-4 { background: #b3a17f; color: #2a2825; }
+
 .tile-small { font-size: 36px; }
 .tile-128.tile-small,
 .tile-256.tile-small,
@@ -223,72 +129,13 @@ body {
 .tile-2048.tile-small,
 .tile-super.tile-small { font-size: 24px; }
 
-/* ---------- overlay ---------- */
-
-.overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  background: color-mix(in srgb, var(--bg) 73%, transparent);
-  border-radius: 10px;
-  text-align: center;
-  animation: fade-in 0.4s ease;
-}
-
-.overlay[hidden] { display: none; }
-
-.overlay-title {
-  margin: 0;
-  font-size: 56px;
-  font-weight: 800;
-  color: var(--text-strong);
-}
-
-.overlay-text {
-  margin: 0;
-  font-size: 18px;
-}
-
-.overlay-actions {
-  display: flex;
-  gap: 12px;
-}
-
-@keyframes fade-in {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-/* ---------- footer ---------- */
-
-.help {
-  margin: 16px 0 0;
-  font-size: 14px;
-  text-align: center;
-}
-
-kbd {
-  font-family: inherit;
-  font-size: 12px;
-  background: var(--surface);
-  border-radius: 3px;
-  padding: 1px 6px;
-  border: 1px solid var(--empty);
-}
-
 /* ---------- small screens ---------- */
 
 @media (max-width: 520px) {
-  .logo { font-size: 48px; }
   .tile { font-size: 36px; }
   .tile-small { font-size: 28px; }
   .tile-128, .tile-256, .tile-512 { font-size: 30px; }
   .tile-1024, .tile-2048, .tile-super { font-size: 22px; }
   .tile-128.tile-small, .tile-256.tile-small, .tile-512.tile-small { font-size: 22px; }
   .tile-1024.tile-small, .tile-2048.tile-small, .tile-super.tile-small { font-size: 18px; }
-  .overlay-title { font-size: 40px; }
 }

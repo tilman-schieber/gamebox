@@ -96,4 +96,29 @@ for (let game = 0; game < 200; game++) {
   assert.ok(!L.canMove(s.grid));
 }
 
+// maxTile and share text
+assert.strictEqual(L.maxTile([[2, 0, 0, 0], [0, 512, 0, 0], [0, 0, 4, 0], [0, 0, 0, 0]]), 512);
+assert.strictEqual(L.shareText(12, 3456, 256), '2048 #12 🧱 3456 (best tile 256)');
+assert.strictEqual(L.shareText(12, 3456, 256, 3), '2048 #12 🧱 3456 (best tile 256) 🔥3');
+
+// Daily: the seeded spawns are the same for everyone, and a resumed game
+// (replaying the draw count) continues with the same spawns.
+const Gamebox = require('../shared/gamebox.js');
+const seedA = Gamebox.dailySeed('2048', '2026-12-18');
+const playDaily = (dirs, rngFn) => {
+  let s = L.newGame(rngFn);
+  for (const d of dirs) s = L.applyMove(s, d, rngFn);
+  return s;
+};
+const dirs = ['left', 'up', 'right', 'down', 'left', 'left', 'up', 'down', 'right', 'up'];
+const one = playDaily(dirs, L.counted(Gamebox.rng(seedA)));
+const two = playDaily(dirs, L.counted(Gamebox.rng(seedA)));
+assert.deepStrictEqual(one.grid, two.grid);
+assert.notDeepStrictEqual(L.newGame(Gamebox.rng(Gamebox.dailySeed('2048', '2026-12-19'))).grid, L.newGame(Gamebox.rng(seedA)).grid);
+const half = L.counted(Gamebox.rng(seedA));
+let mid = playDaily(dirs.slice(0, 5), half);
+const resumed = L.counted(Gamebox.rng(seedA), half.count());
+for (const d of dirs.slice(5)) mid = L.applyMove(mid, d, resumed);
+assert.deepStrictEqual(mid.grid, one.grid);
+
 console.log('all logic tests passed');

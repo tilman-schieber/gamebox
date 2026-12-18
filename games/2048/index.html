@@ -4,40 +4,37 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>2048</title>
-  <meta name="theme-color" content="#bbada0">
-  <link rel="manifest" href="manifest.webmanifest">
+  <meta id="theme-color" name="theme-color" content="#faf8ef">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="container">
-    <header class="top">
+    <header class="header">
       <div class="title-block">
         <a class="back" href="../../index.html">← All games</a>
         <h1 class="logo">2048</h1>
       </div>
-      <div class="scores">
-        <div class="score-box">
-          <span class="label">Score</span>
-          <span id="score" class="value">0</span>
-        </div>
-        <div class="score-box">
-          <span class="label">Best</span>
-          <span id="best" class="value">0</span>
-        </div>
-      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
-    <div class="toolbar">
-      <p class="hint">Join the numbers and get to the <strong>2048 tile!</strong></p>
-      <div class="toolbar-buttons">
-        <button class="theme-toggle" type="button" data-theme-toggle></button>
-        <button id="new-game" class="btn" type="button">New Game</button>
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="free" aria-pressed="true">Free play</button>
       </div>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <div class="stats">
+      <p class="stat name" id="mode-name">Free play</p>
+      <p class="stat score-stat" id="score-stat">Score <strong id="score">0</strong></p>
+      <p class="stat">Best <strong id="best">0</strong></p>
     </div>
 
     <div id="board" class="board">
@@ -48,23 +45,16 @@
         <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
       </div>
       <div id="tiles" class="tiles"></div>
-
-      <div id="overlay" class="overlay" hidden>
-        <p id="overlay-title" class="overlay-title"></p>
-        <p id="overlay-text" class="overlay-text"></p>
-        <div class="overlay-actions">
-          <button id="keep-going" class="btn" type="button" hidden>Keep going</button>
-          <button id="try-again" class="btn" type="button" hidden>Try again</button>
-        </div>
-      </div>
+      <div id="result" class="result-card" role="status" hidden></div>
     </div>
 
-    <p class="help">Use <kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to move. Swipe on touch screens.</p>
+    <div class="actions">
+      <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
+    </div>
+
+    <p class="help">Join the numbers and get to the <strong>2048 tile!</strong> Move with <kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>, swipe, or drag with the mouse. <kbd>U</kbd> or <kbd>Z</kbd> undoes the last move, <kbd>N</kbd> starts a new game. The daily has the same tiles for everyone and no undo.</p>
   </main>
 
   <script src="game.js"></script>
-  <script>
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-  </script>
 </body>
 </html>
