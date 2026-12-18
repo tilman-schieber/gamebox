@@ -127,24 +127,6 @@
       return Math.max(0, ...grid.flat());
     },
 
-    /**
-     * Wrap a PRNG so the number of draws is known. A saved daily stores that
-     * count; resuming replays the seed and skips as many draws, so the spawns
-     * after a reload are the same ones the player would have seen anyway.
-     */
-    counted(rng, skip = 0) {
-      let n = 0;
-      const f = () => { n++; return rng(); };
-      while (n < skip) f();
-      f.count = () => n;
-      return f;
-    },
-
-    /** Share line of a finished daily. */
-    shareText(day, score, tile, streak = 0) {
-      return `2048 #${day} 🧱 ${score} (best tile ${tile})` + (streak > 1 ? ` 🔥${streak}` : '');
-    },
-
     /** Applies a move to a game state. Returns the new state (or the same object if nothing changed). */
     applyMove(state, dir, rng = Math.random) {
       if (state.over || (state.won && !state.keepGoing)) return state;
@@ -179,8 +161,8 @@
     id: '2048',
     title: '2048',
     metric: { label: 'Best score', better: 'high', noWins: true, format: String },
+    // Past dailies (the mode is gone) stay in the stats under their own label.
     modes: { free: 'Free play', daily: 'Daily' },
-    daily: true,
     onReset: () => { storedBest = 0; updateScores(); },
   });
 
@@ -201,24 +183,19 @@
     score: $('score'),
     scoreStat: $('score-stat'),
     best: $('best'),
-    name: $('mode-name'),
     newGame: $('new-game'),
     undo: $('undo'),
     result: $('result'),
     board: $('board'),
-    tabs: [...document.querySelectorAll('.tab')],
     themeColor: $('theme-color'),
   };
 
-  let mode = 'free';
   let state = null;
   let turns = 0;         // moves made in this game
   let prev = null;       // snapshot before the last move, for one-step undo
-  let rng = Math.random; // spawn source; counted and seeded in the daily
-  let dailyKey = null;   // date of the daily being played
   let ended = false;     // the game is over and recorded
-  let ending = null;     // saved result of a finished daily, to show it again
-  let storedBest = 0;    // best of the mode from the stats
+  let ending = null;     // result of the finished game, to show it again
+  let storedBest = 0;    // best free-play score from the stats
   let hideResult = null;
 
   // Each cell holds the tile element currently displayed there (or null).
@@ -246,15 +223,17 @@
     Gamebox.removeRaw('2048-best-score');
   })();
 
+  // There used to be a daily; its save and the remembered mode are stale.
+  store.remove('daily');
+  store.remove('mode');
+
   const snap = () => ({
     grid: Logic.cloneGrid(state.grid), score: state.score, won: state.won,
     keepGoing: state.keepGoing, over: state.over, turns,
   });
 
   function save() {
-    if (mode === 'daily') {
-      store.set('daily', { date: dailyKey, ...snap(), draws: rng.count(), done: ended, ending });
-    } else if (ended || !turns) {
+    if (ended || !turns) {
       store.remove('game');
     } else {
       store.set('game', { ...snap(), prev });
@@ -329,25 +308,12 @@
 
   // ---------- game end
 
-  /** The daily streak the stats will show once this daily is recorded. */
-  function streakAfter(value) {
-    const r = { mode: 'daily', won: true, value, better: 'high', daily: dailyKey };
-    return Gamebox.currentDailyStreak(Gamebox.applyResult(Gamebox.loadStats(), r).stats, dailyKey);
-  }
-
   function finish() {
     ended = true;
     const tile = Logic.maxTile(state.grid);
-    if (mode === 'daily') {
-      const text = Logic.shareText(Gamebox.dayNumber(dailyKey), state.score, tile, streakAfter(state.score));
-      // A finished daily counts as played and keeps the streak going.
-      const r = Gamebox.record({ mode: 'daily', won: true, value: state.score, daily: dailyKey, text });
-      ending = { score: state.score, tile, best: r.best, newBest: r.newBest, text };
-    } else {
-      const r = Gamebox.record({ mode: 'free', won: state.won, value: state.score });
-      ending = { score: state.score, tile, best: r.best, newBest: r.newBest };
-    }
-    storedBest = Gamebox.best(mode) || 0;
+    const r = Gamebox.record({ mode: 'free', won: state.won, value: state.score });
+    ending = { score: state.score, tile, best: r.best, newBest: r.newBest };
+    storedBest = Gamebox.best('free') || 0;
     prev = null;
     save();
     updateScores();
@@ -357,7 +323,6 @@
 
   function showEnd(animate) {
     const e = ending;
-    const daily = mode === 'daily';
     closeResult();
     hideResult = Gamebox.showResult(els.result, {
       title: 'Game over',
@@ -365,28 +330,24 @@
       lines: [
         `Score ${e.score} · best tile ${e.tile}`,
         e.newBest || e.best === e.score ? null : `Best ${e.best}`,
-        daily ? `Daily #${Gamebox.dayNumber(dailyKey)} is done. A new one comes tomorrow.` : null,
       ],
       newBest: e.newBest,
-      share: daily ? e.text : null,
-      actions: daily
-        ? [{ label: 'Free play', primary: true, onClick: () => setMode('free') }]
-        : [{ label: 'New game', primary: true, onClick: () => startFree() }],
+      actions: [{ label: 'New game', primary: true, onClick: () => startFree() }],
       delay: animate ? 500 : 0,
     });
   }
 
   function showWin(fresh = true) {
     if (fresh) Gamebox.sound('win');
-    const actions = [{ label: 'Keep going', primary: true, onClick: keepGoing }];
-    if (mode !== 'daily') {
-      actions.push({ label: 'New game', onClick: () => { abandon(); startFree(); } });
-    }
+    const actions = [
+      { label: 'Keep going', primary: true, onClick: keepGoing },
+      { label: 'New game', onClick: () => { abandon(); startFree(); } },
+    ];
     closeResult();
     hideResult = Gamebox.showResult(els.result, {
       badge: '🎉',
       title: 'You made 2048!',
-      lines: [`Score ${state.score}`, mode === 'daily' ? 'The daily goes on until no moves are left.' : null],
+      lines: [`Score ${state.score}`],
       actions,
       delay: fresh ? 300 : 0,
     });
@@ -463,7 +424,7 @@
     }
     if (ended) return;
     const before = snap();
-    const next = Logic.applyMove(state, dir, rng);
+    const next = Logic.applyMove(state, dir);
     if (next === state) return;
 
     const pending = slideTiles(next);
@@ -471,7 +432,7 @@
     const bigMerge = Logic.maxTile(next.grid) > Logic.maxTile(state.grid) && Logic.maxTile(next.grid) >= 128;
     state = next;
     turns++;
-    prev = mode === 'daily' ? null : before; // no undo in the daily: one attempt each day
+    prev = before;
     if (gained > 0) floatScore(gained);
     if (bigMerge && !(state.won && !before.won)) Gamebox.sound('merge');
     updateScores();
@@ -483,7 +444,7 @@
   }
 
   function undo() {
-    if (!prev || ended || mode === 'daily') return;
+    if (!prev || ended) return;
     generation++;
     busy = false;
     queued = null;
@@ -497,7 +458,7 @@
     if (state.won && !state.keepGoing) showWin(false);
   }
 
-  // ---------- games and modes
+  // ---------- games
 
   function load(s, opts) {
     generation++;
@@ -509,67 +470,38 @@
     prev = opts.prev || null;
     ended = !!opts.ended;
     ending = opts.ending || null;
-    storedBest = Gamebox.best(mode) || 0;
+    storedBest = Gamebox.best('free') || 0;
     fullRender();
     checkEnd(false);
   }
 
   /** Free play: resume the saved game, or start a fresh one. */
   function loadFree() {
-    rng = Math.random;
     const saved = store.get('game');
     if (saved && saved.grid && !saved.over) load(saved, { prev: saved.prev });
     else startFree();
   }
 
   function startFree() {
-    mode = 'free';
-    rng = Math.random;
-    load(Logic.newGame(rng), {});
+    load(Logic.newGame(), {});
     save();
-  }
-
-  /** Today's daily: the same spawns for everyone, resumed after a reload. */
-  function loadDaily() {
-    dailyKey = Gamebox.today();
-    const seed = Gamebox.dailySeed('2048', dailyKey);
-    const saved = store.get('daily');
-    if (saved && saved.date === dailyKey && saved.grid) {
-      rng = Logic.counted(Gamebox.rng(seed), saved.draws || 0);
-      load(saved, { ended: saved.done, ending: saved.ending });
-    } else {
-      rng = Logic.counted(Gamebox.rng(seed));
-      load(Logic.newGame(rng), {});
-      save();
-    }
   }
 
   /** Record a started free-play game the player walks away from. */
   function abandon() {
-    if (mode !== 'free' || ended || !turns) return;
+    if (ended || !turns) return;
     Gamebox.record({ mode: 'free', won: state.won, value: state.score });
     ended = true;
     store.remove('game');
   }
 
   async function requestNewGame() {
-    if (mode === 'daily') return;
     if (turns && !ended) {
       const ok = await Gamebox.confirm({ title: 'Start a new game?', message: 'Your current game will be lost.', ok: 'New game' });
       if (!ok) return;
     }
     abandon();
     startFree();
-  }
-
-  function setMode(m) {
-    mode = m;
-    store.set('mode', m);
-    for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
-    els.newGame.hidden = m === 'daily';
-    els.undo.hidden = m === 'daily';
-    els.name.textContent = m === 'daily' ? `Daily #${Gamebox.dayNumber()}` : 'Free play';
-    if (m === 'daily') loadDaily(); else loadFree();
   }
 
   // ---------- input
@@ -624,13 +556,6 @@
 
   els.newGame.addEventListener('click', requestNewGame);
   els.undo.addEventListener('click', undo);
-  for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); });
-
-  // A new day while the finished (or untouched) daily is open: load the new one.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden || mode !== 'daily') return;
-    if (Gamebox.today() !== dailyKey && (ended || !turns)) setMode('daily');
-  });
 
   // The browser bar follows the page colour in both themes.
   function syncThemeColor() {
@@ -639,6 +564,5 @@
   new MutationObserver(syncThemeColor).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   syncThemeColor();
 
-  const wanted = Gamebox.param('mode');
-  setMode(wanted === 'daily' || wanted === 'free' ? wanted : store.get('mode') === 'daily' ? 'daily' : 'free');
+  loadFree();
 })();

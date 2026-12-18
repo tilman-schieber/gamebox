@@ -184,20 +184,6 @@
   }
 
   /**
-   * Seed of the n-th tray of a daily (n from 1). Each deal gets its own seed,
-   * so the trays do not depend on how many random numbers earlier deals used,
-   * and a resumed or undone game deals exactly what it would have anyway.
-   */
-  function dealSeed(seed, n) {
-    return (seed ^ Math.imul(n, 0x9e3779b1)) >>> 0;
-  }
-
-  /** Share line of a finished daily. */
-  function shareText(day, score, streak = 0) {
-    return `Popgrid #${day} 🟪 ${score}` + (streak > 1 ? ` 🔥${streak}` : '');
-  }
-
-  /**
    * Drop tray piece `slot` with its top-left cell at (r, c).
    * Returns { state, events } or null if the move is not allowed.
    */
@@ -276,7 +262,7 @@
   const Blocks = {
     SIZE, COLORS, TRAY, PERFECT_BONUS, COMBO_GRACE, SHAPES, FAMILIES,
     parse, variants, fits, fitsAnywhere, place, fullLines, clearLines, linePoints,
-    canPlaceAny, dealTray, newGame, applyMove, isValidState, dealSeed, shareText,
+    canPlaceAny, dealTray, newGame, applyMove, isValidState,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -291,8 +277,8 @@
     id: 'blocks',
     title: 'Popgrid',
     metric: { label: 'Best score', better: 'high', noWins: true, format: String },
+    // Past dailies (the mode is gone) stay in the stats under their own label.
     modes: { free: 'Free play', daily: 'Daily' },
-    daily: true,
     onReset: () => { storedBest = 0; renderStats(); },
   });
 
@@ -308,21 +294,16 @@
     pops: $('pops'),
     score: $('score'),
     best: $('best'),
-    name: $('mode-name'),
     combo: $('combo'),
     comboX: $('combo-x'),
     comboLives: $('combo-lives'),
     status: $('status'),
     newGame: $('new-game'),
     undo: $('undo'),
-    tabs: [...document.querySelectorAll('.tab')],
   };
 
   let state = null;
   let prev = null;        // the game before the last placement, for the one undo
-  let mode = 'free';
-  let dailyKey = null;
-  let dailySeed = 0;
   let ended = false;      // over and recorded
   let ending = null;      // what the result card shows
   let hideResult = null;
@@ -356,17 +337,13 @@
       Gamebox.removeRaw('blocks-best');
     }
     store.migrate('blocks-state', 'game', (v) => ({ state: JSON.parse(v), prev: null }));
+    // There used to be a daily; its save and the remembered mode are stale.
+    store.remove('daily');
+    store.remove('mode');
   })();
 
-  /** Random source for the next tray: Math.random, or the daily's seed for that deal. */
-  function rngFor(s) {
-    return mode === 'daily' ? Gamebox.rng(dealSeed(dailySeed, (s ? s.deals || 1 : 0) + 1)) : Math.random;
-  }
-
   function saveGame() {
-    if (mode === 'daily') {
-      store.set('daily', { date: dailyKey, state, prev, done: ended, ending });
-    } else if (ended || !state.moves) {
+    if (ended || !state.moves) {
       store.remove('game');
     } else {
       store.set('game', { state, prev });
@@ -722,7 +699,7 @@
 
   function play(slot, r, c) {
     if (ended) return false;
-    const res = applyMove(state, slot, r, c, rngFor(state));
+    const res = applyMove(state, slot, r, c);
     if (!res) return false;
     const before = state;
     state = res.state;
@@ -920,29 +897,14 @@
 
   // ---------- game flow
 
-  /** The daily streak the stats will show once this daily is recorded. */
-  function streakAfter(value) {
-    const r = { mode: 'daily', won: true, value, better: 'high', daily: dailyKey };
-    return Gamebox.currentDailyStreak(Gamebox.applyResult(Gamebox.loadStats(), r).stats, dailyKey);
-  }
-
   /** No room left: record the game at once, so a quick reload cannot lose it. */
   function finish() {
     if (!ended) {
       ended = true;
       prev = null;
-      let r;
-      if (mode === 'daily') {
-        const text = shareText(Gamebox.dayNumber(dailyKey), state.score, streakAfter(state.score));
-        // A finished daily counts as played and keeps the streak going.
-        r = Gamebox.record({ mode: 'daily', won: true, value: state.score, daily: dailyKey, text });
-        ending = { text };
-      } else {
-        r = Gamebox.record({ mode: 'free', won: false, value: state.score });
-        ending = {};
-      }
-      Object.assign(ending, { score: state.score, moves: state.moves, best: r.best, newBest: r.newBest });
-      storedBest = Gamebox.best(mode) || 0;
+      const r = Gamebox.record({ mode: 'free', won: false, value: state.score });
+      ending = { score: state.score, moves: state.moves, best: r.best, newBest: r.newBest };
+      storedBest = Gamebox.best('free') || 0;
       saveGame();
       renderStats();
       Gamebox.sound('lose');
@@ -960,21 +922,16 @@
 
   function showResult() {
     const e = ending;
-    const daily = mode === 'daily';
     if (hideResult) hideResult();
     hideResult = Gamebox.showResult(resultEl, {
       title: 'Out of room!',
       lines: [
         `${e.score} points · ${e.moves} pieces placed`,
         e.newBest || e.best === e.score ? null : `Best ${e.best}`,
-        daily ? `Daily #${Gamebox.dayNumber(dailyKey)} is done. A new one comes tomorrow.` : null,
       ],
       newBest: e.newBest,
       newBestText: '★ New best score!',
-      share: daily ? e.text : null,
-      actions: daily
-        ? [{ label: 'Free play', primary: true, onClick: () => setMode('free') }]
-        : [{ label: 'New game', primary: true, onClick: () => start(null) }],
+      actions: [{ label: 'New game', primary: true, onClick: () => start(null) }],
       delay: reduceMotion ? 200 : 900,
     });
   }
@@ -986,11 +943,11 @@
     clearGhost();
     if (hideResult) hideResult();
     hideResult = null;
-    state = saved || newGame(rngFor(null));
+    state = saved || newGame();
     prev = opts.prev || null;
     ended = !!opts.ended;
     ending = opts.ending || null;
-    storedBest = Gamebox.best(mode) || 0;
+    storedBest = Gamebox.best('free') || 0;
     shownScore = state.score;
     els.score.textContent = String(state.score);
     els.board.classList.remove('over');
@@ -1026,28 +983,15 @@
     else start(null);
   }
 
-  /** Today's daily: the same trays for everyone, one game a day. */
-  function loadDaily() {
-    dailyKey = Gamebox.today();
-    dailySeed = Gamebox.dailySeed('blocks', dailyKey);
-    const saved = store.get('daily');
-    if (saved && saved.date === dailyKey && saved.state) {
-      start(saved.state, { prev: saved.prev, ended: saved.done, ending: saved.ending });
-    } else {
-      start(null);
-    }
-  }
-
   /** A started free-play game the player walks away from still counts. */
   function abandon() {
-    if (mode !== 'free' || ended || !state.moves) return;
+    if (ended || !state.moves) return;
     Gamebox.record({ mode: 'free', won: false, value: state.score });
     ended = true;
     store.remove('game');
   }
 
   async function requestNewGame() {
-    if (mode === 'daily') return;
     if (state.moves && !ended && !state.over) {
       const ok = await Gamebox.confirm({ title: 'Start a new game?', message: 'Your current game will be lost.', ok: 'New game' });
       if (!ok) return;
@@ -1056,32 +1000,15 @@
     start(null);
   }
 
-  function setMode(m) {
-    mode = m;
-    store.set('mode', m);
-    for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
-    els.newGame.hidden = m === 'daily';
-    els.name.hidden = m !== 'daily';
-    els.name.textContent = `Daily #${Gamebox.dayNumber()}`;
-    if (m === 'daily') loadDaily(); else loadFree();
-  }
-
   function init() {
     buildBoard();
     els.newGame.addEventListener('click', requestNewGame);
     els.undo.addEventListener('click', undo);
-    for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); });
     window.addEventListener('resize', () => {
       fxCtx = null;
       if (state) renderTray(false);
     });
-    // A new day while the finished (or untouched) daily is open: deal the new one.
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden || mode !== 'daily') return;
-      if (Gamebox.today() !== dailyKey && (ended || !state.moves)) setMode('daily');
-    });
-    const wanted = Gamebox.param('mode');
-    setMode(wanted === 'daily' || wanted === 'free' ? wanted : store.get('mode') === 'daily' ? 'daily' : 'free');
+    loadFree();
   }
 
   init();

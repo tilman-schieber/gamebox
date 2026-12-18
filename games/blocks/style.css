@@ -413,6 +413,3 @@
   .score-box strong { font-size: 2rem; }
   .banner span { font-size: calc(2.1rem * var(--k, 1)); -webkit-text-stroke-width: 7px; }
 }
-
-/* The daily name pill sits level with the tabs. */
-.controls .stat.name { align-self: center; }

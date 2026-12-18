@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gamebox</title>
-  <meta name="description" content="Small puzzle, arcade and card games with a daily challenge for each. No ads, no accounts.">
+  <meta name="description" content="Small puzzle, arcade and card games with a daily challenge for most. No ads, no accounts.">
   <meta name="theme-color" content="#faf8ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1d1c1a" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -441,6 +441,7 @@
   (function () {
     'use strict';
     // Every game keeps its stats in localStorage as gamebox:<id>:stats (see games/shared/gamebox.js).
+    // A third entry of false marks a game without a daily: no chip, no daily ✓ or streak on its card.
     const GAMES = [
       ['crowns', 'Crowns'],
       ['sudoku', 'Sudoku'],
@@ -451,9 +452,9 @@
       ['minesweeper', 'Minesweeper'],
       ['sokoban', 'Sokoban'],
       ['pour', 'Pourtion'],
-      ['2048', '2048'],
+      ['2048', '2048', false],
       ['merge-drop', 'Plopnova'],
-      ['blocks', 'Popgrid'],
+      ['blocks', 'Popgrid', false],
       ['klondike', 'Klondike'],
       ['hearts', 'Hearts'],
     ];
@@ -463,21 +464,23 @@
       let done = 0;
       const list = document.getElementById('today-list');
       list.innerHTML = '';
-      for (const [id, name] of GAMES) {
+      for (const [id, name, hasDaily = true] of GAMES) {
         const stats = Gamebox.store(id).get('stats', null);
-        const result = Gamebox.dailyResult(stats, today);
-        const streak = Gamebox.currentDailyStreak(stats, today);
+        const result = hasDaily ? Gamebox.dailyResult(stats, today) : null;
+        const streak = hasDaily ? Gamebox.currentDailyStreak(stats, today) : 0;
         const played = stats ? Object.values(stats.modes || {}).reduce((n, m) => n + (m.played || 0), 0) : 0;
         if (result) done++;
 
-        const li = document.createElement('li');
-        const a = document.createElement('a');
-        a.className = 'chip' + (result ? ' done' : '');
-        a.href = `games/${id}/?mode=daily`;
-        a.textContent = name;
-        a.title = result ? `${name}: today’s daily is done` : `Play today’s ${name} daily`;
-        li.appendChild(a);
-        list.appendChild(li);
+        if (hasDaily) {
+          const li = document.createElement('li');
+          const a = document.createElement('a');
+          a.className = 'chip' + (result ? ' done' : '');
+          a.href = `games/${id}/?mode=daily`;
+          a.textContent = name;
+          a.title = result ? `${name}: today’s daily is done` : `Play today’s ${name} daily`;
+          li.appendChild(a);
+          list.appendChild(li);
+        }
 
         const meta = document.querySelector(`[data-game="${id}"] .meta`);
         meta.innerHTML = '';
@@ -492,8 +495,9 @@
         if (played) tag(`${played} played`);
       }
       document.getElementById('day-number').textContent = `#${Gamebox.dayNumber(today)}`;
-      document.getElementById('today-count').textContent = `${done} / ${GAMES.length}`;
-      document.getElementById('today-bar').style.width = `${(100 * done) / GAMES.length}%`;
+      const total = GAMES.filter((g) => g[2] !== false).length;
+      document.getElementById('today-count').textContent = `${done} / ${total}`;
+      document.getElementById('today-bar').style.width = `${(100 * done) / total}%`;
     }
 
     render();
