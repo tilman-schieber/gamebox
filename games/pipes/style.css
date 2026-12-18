@@ -2,38 +2,6 @@
 
 .container { max-width: 560px; }
 
-/* Moves, time and best time. */
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.stat {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.stat[hidden] { display: none; }
-
-.stat strong {
-  font-size: 1.05rem;
-  letter-spacing: normal;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ---------- board ---------- */
 
 .board {
@@ -143,7 +111,6 @@
   45% { filter: brightness(1.25) saturate(1.2); transform: scale(1.08); }
 }
 
-.result-card .result-best { color: var(--text-muted); }
 
 @media (prefers-reduced-motion: reduce) {
   .tile { transition: none; }
@@ -151,9 +118,47 @@
   .board.won .cell { animation: none; }
 }
 
-/* A 12 x 12 board fits a 390px phone at about 29px a cell. */
+/* ---------- wrap around: a dashed rim says the edges are open ---------- */
+
+.board.wrap {
+  background:
+    repeating-linear-gradient(90deg, var(--water) 0 10px, transparent 10px 18px) top / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, var(--water) 0 10px, transparent 10px 18px) bottom / 100% 3px no-repeat,
+    repeating-linear-gradient(180deg, var(--water) 0 10px, transparent 10px 18px) left / 3px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--water) 0 10px, transparent 10px 18px) right / 3px 100% no-repeat,
+    var(--board);
+}
+
+/* ---------- result card and buttons ---------- */
+
+.board-wrap { position: relative; border-radius: 12px; }
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cell.hinted { animation: hinted 1.1s ease-out; z-index: 1; }
+
+@keyframes hinted {
+  0%, 60% { box-shadow: inset 0 0 0 3px var(--focus); }
+  100% { box-shadow: inset 0 0 0 0.5px var(--grid); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.hinted { animation: none; }
+}
+
+.controls label[hidden] { display: none; }
+
+/* Phones: the board takes the full width (a 12 x 12 cell is then about 31px),
+   and the controls stay on two short rows. */
 @media (max-width: 520px) {
-  .board { padding: 5px; border-radius: 10px; }
+  .board-wrap { margin-inline: -6px; }
+  .board { padding: 4px; border-radius: 10px; }
+  .board.wrap { padding: 5px; }
   .controls { gap: 8px; }
   .controls .btn { padding: 9px 12px; }
+  .controls select { padding: 9px 28px 9px 10px; background-position: right 9px center; }
 }

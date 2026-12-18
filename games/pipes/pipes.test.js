@@ -149,8 +149,69 @@ test('a win is judged by connection, not by matching the generated rotation', ()
   assert.strictEqual(P.isSolved({ ...g, tiles }), true);
 });
 
-test('formatTime shows m:ss', () => {
-  assert.strictEqual(P.formatTime(0), '0:00');
-  assert.strictEqual(P.formatTime(65.7), '1:05');
-  assert.strictEqual(P.formatTime(600), '10:00');
+test('hintCell picks a wrong tile, wrongly locked ones first, else nearest the source', () => {
+  const game = P.newGame(7, { rng: seeded(21) });
+  const i = P.hintCell(game);
+  assert.notStrictEqual(P.turnsToSolve(game, i), 0, 'the hinted tile is out of place');
+  const dist = P.connected({ ...game, tiles: game.solution });
+  for (let j = 0; j < 49; j++) {
+    if (P.turnsToSolve(game, j) !== 0) assert.ok(dist.get(j) >= dist.get(i));
+  }
+  // A wrong tile the player locked is fixed first.
+  const far = [...Array(49).keys()].filter((j) => P.turnsToSolve(game, j) !== 0).pop();
+  const locked = P.toggleLock(game, far);
+  assert.strictEqual(P.hintCell(locked), far);
+  assert.strictEqual(P.hintCell(solved(game)), -1);
+});
+
+test('applyHint fixes and locks the tile; enough hints solve the puzzle', () => {
+  let game = P.newGame(5, { rng: seeded(4) });
+  const i = P.hintCell(game);
+  const next = P.applyHint(game, i);
+  assert.strictEqual(next.tiles[i], game.solution[i]);
+  assert.strictEqual(next.locked[i], true);
+  assert.strictEqual(next.moves, game.moves + 1);
+  for (let k = 0; k < 25 && game.status === 'playing'; k++) game = P.applyHint(game, P.hintCell(game));
+  assert.strictEqual(game.status, 'won');
+});
+
+test('undo takes back turns and hints', () => {
+  const game = P.newGame(5, { rng: seeded(8) });
+  const turned = P.turn(P.turn(game, 3, 1), 3, 1);
+  const back = P.undo(P.undo(turned, { i: 3, dir: 1 }), { i: 3, dir: 1 });
+  assert.deepStrictEqual(back.tiles, game.tiles);
+  assert.strictEqual(back.moves, 0);
+  const ccw = P.undo(P.turn(game, 4, -1), { i: 4, dir: -1 });
+  assert.deepStrictEqual(ccw.tiles, game.tiles);
+  const i = P.hintCell(game);
+  const hinted = P.applyHint(game, i);
+  const unhinted = P.undo(hinted, { i, prev: game.tiles[i], wasLocked: false });
+  assert.deepStrictEqual(unhinted.tiles, game.tiles);
+  assert.strictEqual(unhinted.locked[i], false);
+});
+
+test('daily puzzle is walled, sized by weekday and the same for the same seed', () => {
+  const G = require('../shared/gamebox.js');
+  const key = '2026-12-18';
+  const seed = G.dailySeed('pipes', key);
+  const a = P.daily(G.weekday(key), G.rng(seed));
+  const b = P.daily(G.weekday(key), G.rng(seed));
+  assert.deepStrictEqual(a, b);
+  assert.strictEqual(a.wrap, false);
+  assert.strictEqual(a.n, P.dailySize(G.weekday(key)));
+  assert.ok(P.dailySize(1) < P.dailySize(6), 'Monday is smaller than Saturday');
+  for (let d = 0; d < 7; d++) assert.ok(P.SIZES.includes(P.dailySize(d)));
+  const other = P.daily(G.weekday(key), G.rng(G.dailySeed('pipes', '2026-12-25')));
+  assert.notDeepStrictEqual(a.tiles, other.tiles);
+});
+
+test('validGame accepts a saved game and rejects junk', () => {
+  const game = JSON.parse(JSON.stringify(P.newGame(7, { rng: seeded(2) })));
+  assert.ok(P.validGame(game));
+  assert.strictEqual(P.validGame(null), null);
+  assert.strictEqual(P.validGame({ ...game, n: 6 }), null);
+  assert.strictEqual(P.validGame({ ...game, tiles: game.tiles.slice(1) }), null);
+  const bad = game.tiles.slice();
+  bad[0] = bad[0] === 15 ? 1 : 15;
+  assert.strictEqual(P.validGame({ ...game, tiles: bad }), null, 'a tile changed shape');
 });
