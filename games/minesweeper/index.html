@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Minesweeper</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -20,25 +21,37 @@
     </header>
 
     <div class="controls">
-      <label>Size
-        <select id="level">
-          <option value="small">9 × 9 · 10 mines</option>
-          <option value="medium" selected>12 × 12 · 24 mines</option>
-          <option value="large">16 × 16 · 40 mines</option>
-        </select>
-      </label>
-      <button id="flag-mode" class="btn ghost" type="button" aria-pressed="false">Flag mode</button>
-      <button id="new-game" class="btn" type="button">New game</button>
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="true">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="false">Practice</button>
+      </div>
+      <div class="practice-controls" id="practice-controls">
+        <label>Size
+          <select id="level">
+            <option value="small">9 × 9 · 10 mines</option>
+            <option value="medium" selected>12 × 12 · 24 mines</option>
+            <option value="large">16 × 16 · 40 mines</option>
+          </select>
+        </label>
+        <button id="new-game" class="btn" type="button">New game</button>
+      </div>
     </div>
 
     <div class="stats">
-      <p class="stat">Mines <strong id="mines">0</strong></p>
+      <p class="stat name" id="name">Daily</p>
+      <p class="stat" id="mines-stat">Mines <strong id="mines">0</strong></p>
       <p class="stat">Time <strong id="time">0:00</strong></p>
       <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
     </div>
-    <div id="board" class="board"></div>
+    <div class="board-wrap">
+      <div id="board" class="board" role="grid"></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+    <div class="tools">
+      <button id="flag-mode" class="btn ghost" type="button" aria-pressed="false" title="Taps place flags instead of opening cells">Flag mode</button>
+    </div>
     <p id="status" class="status" aria-live="polite"></p>
-    <p class="help">Click to open a cell. Right-click, long-press or use Flag mode to mark a mine. Click a number whose mines are all flagged to open the cells around it. The first click is always safe.</p>
+    <p class="help">Click to open a cell. Right-click, long-press or use Flag mode to mark a mine. Click a number whose mines are all flagged to open the cells around it. The first click is always safe. Keys: arrows move, <kbd>Space</kbd> or <kbd>Enter</kbd> opens, <kbd>F</kbd> flags, <kbd>N</kbd> new game.</p>
   </main>
 
   <script src="minesweeper.js"></script>

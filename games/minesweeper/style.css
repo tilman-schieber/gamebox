@@ -2,40 +2,33 @@
 
 .container { max-width: 560px; }
 
-/* Mines left, time and best time. */
-.stats {
+/* Size and New game wrap together, so New game never sits alone on a row. */
+.practice-controls {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 12px;
 }
 
-.stat {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
+.practice-controls[hidden] { display: none; }
 
-.stat[hidden] { display: none; }
+/* More flags than mines: the counter goes negative, in red. */
+#mines-stat.over strong { color: var(--danger); }
 
-.stat strong {
-  font-size: 1.05rem;
-  letter-spacing: normal;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
+.board-wrap { position: relative; border-radius: 12px; }
+
+.tools { display: flex; justify-content: center; margin-top: -4px; }
 
 .board {
   --cols: 9;
+  /* Number colours, chosen for contrast on the opened cell (--bg) of each theme. */
+  --n1: #2f6fdb;
+  --n2: #2e8b57;
+  --n3: #d62828;
+  --n4: #3b1d8f;
+  --n5: #8b1d1d;
+  --n6: #0f7f81;
+  --n7: #333333;
+  --n8: #666666;
   display: grid;
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   gap: 3px;
@@ -81,15 +74,25 @@
   cursor: default;
 }
 
-/* Number colours are fixed so they read the same in both themes. */
-.cell.n1 { color: #2f6fdb; }
-.cell.n2 { color: #2e8b57; }
-.cell.n3 { color: #d62828; }
-.cell.n4 { color: #3b1d8f; }
-.cell.n5 { color: #8b1d1d; }
-.cell.n6 { color: #0f8b8d; }
-.cell.n7 { color: #333; }
-.cell.n8 { color: #777; }
+:root[data-theme="dark"] .board {
+  --n1: #7aa7ff;
+  --n2: #6fd08f;
+  --n3: #ff7a6b;
+  --n4: #c3a6ff;
+  --n5: #f0a860;
+  --n6: #5fd6d8;
+  --n7: #ece6da;
+  --n8: #a8a197;
+}
+
+.cell.n1 { color: var(--n1); }
+.cell.n2 { color: var(--n2); }
+.cell.n3 { color: var(--n3); }
+.cell.n4 { color: var(--n4); }
+.cell.n5 { color: var(--n5); }
+.cell.n6 { color: var(--n6); }
+.cell.n7 { color: var(--n7); }
+.cell.n8 { color: var(--n8); }
 
 .cell.flag { color: var(--danger); font-size: 0.9em; }
 
@@ -97,6 +100,12 @@
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 18%, var(--bg));
   font-size: 1.1em;
+}
+
+/* The mine that went off. */
+.cell.mine.hit {
+  color: #fff;
+  background: var(--danger);
 }
 
 .cell.wrong {
@@ -115,8 +124,29 @@
   to { opacity: 1; transform: scale(1); }
 }
 
+/* Long press on touch: a ring fills while the finger is down, then the flag goes in. */
+.cell.pressing {
+  position: relative;
+  transform: scale(0.94);
+}
+
+.cell.pressing::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  border: 3px solid var(--danger);
+  animation: press var(--press-ms, 400ms) linear both;
+}
+
+@keyframes press {
+  from { opacity: 0; transform: scale(1.4); }
+  to { opacity: 1; transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cell.reveal { animation: none; }
+  .cell.pressing::after { animation: none; }
 }
 
 /* Keep the 16 x 16 board inside a narrow phone screen. */
