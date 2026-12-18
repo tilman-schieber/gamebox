@@ -3,9 +3,6 @@
 
 .container { max-width: 480px; }
 
-/* Particles may fly past the board; never let them widen the page. */
-html, body { overflow-x: hidden; }
-
 .logo span {
   background: linear-gradient(90deg, #ff6b6b, #fcc419 35%, #20c997 65%, #845ef7);
   -webkit-background-clip: text;
@@ -29,8 +26,7 @@ html, body { overflow-x: hidden; }
   min-width: 96px;
 }
 
-.score-box .label,
-.best {
+.score-box .label {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -59,8 +55,6 @@ html, body { overflow-x: hidden; }
   gap: 12px;
 }
 
-.best { margin: 0; white-space: nowrap; }
-.best strong { font-size: 1.05rem; letter-spacing: normal; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 
 .combo {
   margin: 0;
@@ -234,12 +228,13 @@ html, body { overflow-x: hidden; }
   75% { transform: translate(3px, -1px); }
 }
 
+/* Particles stay inside the stage, so they never widen the page. */
 .fx {
   position: absolute;
-  left: -60px;
-  top: -60px;
-  width: calc(100% + 120px);
-  height: calc(100% + 120px);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
   pointer-events: none;
   z-index: 5;
 }
@@ -248,6 +243,9 @@ html, body { overflow-x: hidden; }
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* Banners swell past the stage; clip them here so the page never scrolls sideways. */
+  overflow: hidden;
+  border-radius: inherit;
   z-index: 6;
 }
 
@@ -386,19 +384,9 @@ html, body { overflow-x: hidden; }
 
 /* ---------- result */
 
-.stage .result-card { border-radius: 18px; padding: 16px; }
-.result-card .result-score {
-  font-size: 3.4rem;
-  font-weight: 900;
-  line-height: 1;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-}
-.result-card .result-best { color: var(--text-muted); }
-.result-card .result-best.new { color: #e8590c; font-size: 1.1rem; }
-:root[data-theme="dark"] .result-card .result-best.new { color: #ffa94d; }
+.stage .result-card { border-radius: 18px; }
 
-.status { font-size: 0.95rem; color: var(--text-muted); min-height: 1.4em; }
+.status { font-size: 0.95rem; color: var(--text-muted); }
 
 @media (prefers-reduced-motion: reduce) {
   .cell.pop, .cell.clearing::after, .board.over .cell.filled, .slot.deal .piece, .slot.nofit .piece,
@@ -420,8 +408,11 @@ html, body { overflow-x: hidden; }
   .board { padding: 7px; gap: 3px; border-radius: 14px; }
   .tray { gap: 4px; padding: 4px; }
   .hud-right { flex-direction: column; align-items: flex-end; gap: 6px; }
-  .hud-right .btn { padding: 7px 12px; font-size: 14px; }
+  .hud-right .btn { padding: 6px 12px; font-size: 14px; }
   .score-box { min-width: 0; }
   .score-box strong { font-size: 2rem; }
   .banner span { font-size: calc(2.1rem * var(--k, 1)); -webkit-text-stroke-width: 7px; }
 }
+
+/* The daily name pill sits level with the tabs. */
+.controls .stat.name { align-self: center; }

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Popgrid</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -19,6 +20,15 @@
       <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="free" aria-pressed="true">Free play</button>
+      </div>
+      <button id="new-game" class="btn" type="button">New game</button>
+      <p class="stat name" id="mode-name" hidden>Daily</p>
+    </div>
+
     <div class="hud">
       <div class="score-box" aria-live="polite">
         <span class="label">Score</span>
@@ -26,8 +36,8 @@
       </div>
       <p class="combo" id="combo" hidden>Combo <strong id="combo-x">×2</strong> <span class="lives" id="combo-lives" aria-hidden="true"></span></p>
       <div class="hud-right">
-        <p class="best">Best <strong id="best">0</strong></p>
-        <button id="new-game" class="btn ghost" type="button">New game</button>
+        <p class="stat">Best <strong id="best">0</strong></p>
+        <button id="undo" class="btn ghost" type="button" title="Take back the last piece (once per game)" disabled>Undo</button>
       </div>
     </div>
 
@@ -40,7 +50,7 @@
     <div id="tray" class="tray" aria-label="Pieces"></div>
 
     <p class="status" id="status" aria-live="polite"></p>
-    <p class="help">Drag a piece onto the board. Fill a row or column to pop it; clear on back-to-back turns to build a combo. No room for any piece and it's over. Keys: <kbd>1</kbd>–<kbd>3</kbd> pick, arrows move, <kbd>Enter</kbd> drops.</p>
+    <p class="help">Drag a piece onto the board. Fill a row or column to pop it; clear on back-to-back turns to build a combo. No room for any piece and it's over. One undo per game. Keys: <kbd>1</kbd>–<kbd>3</kbd> pick, arrows move, <kbd>Enter</kbd> drops, <kbd>Esc</kbd> puts back, <kbd>U</kbd> undoes, <kbd>N</kbd> new game. The daily deals the same pieces to everyone, one game a day.</p>
   </main>
 
   <script src="blocks.js"></script>

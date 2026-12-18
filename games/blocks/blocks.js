@@ -180,7 +180,21 @@
 
   function newGame(rng = Math.random) {
     const board = new Array(SIZE * SIZE).fill(0);
-    return { board, tray: dealTray(board, rng), score: 0, streak: 0, misses: 0, moves: 0, over: false };
+    return { board, tray: dealTray(board, rng), score: 0, streak: 0, misses: 0, moves: 0, deals: 1, over: false };
+  }
+
+  /**
+   * Seed of the n-th tray of a daily (n from 1). Each deal gets its own seed,
+   * so the trays do not depend on how many random numbers earlier deals used,
+   * and a resumed or undone game deals exactly what it would have anyway.
+   */
+  function dealSeed(seed, n) {
+    return (seed ^ Math.imul(n, 0x9e3779b1)) >>> 0;
+  }
+
+  /** Share line of a finished daily. */
+  function shareText(day, score, streak = 0) {
+    return `Popgrid #${day} 🟪 ${score}` + (streak > 1 ? ` 🔥${streak}` : '');
   }
 
   /**
@@ -226,8 +240,10 @@
       streak,
       misses,
       moves: state.moves + 1,
+      deals: (state.deals || 1) + (dealt ? 1 : 0),
       over: false,
     };
+    if (state.undoUsed) next.undoUsed = true; // undo is once per game
     next.over = !canPlaceAny(next.board, next.tray);
     return {
       state: next,
@@ -260,7 +276,7 @@
   const Blocks = {
     SIZE, COLORS, TRAY, PERFECT_BONUS, COMBO_GRACE, SHAPES, FAMILIES,
     parse, variants, fits, fitsAnywhere, place, fullLines, clearLines, linePoints,
-    canPlaceAny, dealTray, newGame, applyMove, isValidState,
+    canPlaceAny, dealTray, newGame, applyMove, isValidState, dealSeed, shareText,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -271,30 +287,49 @@
 
   // ---------------------------------------------------------------- UI
 
-  const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const store = Gamebox.init({
+    id: 'blocks',
+    title: 'Popgrid',
+    metric: { label: 'Best score', better: 'high', noWins: true, format: String },
+    modes: { free: 'Free play', daily: 'Daily' },
+    daily: true,
+    onReset: () => { storedBest = 0; renderStats(); },
+  });
+
+  const reduceMotion = Gamebox.reducedMotion;
   const PALETTE = ['', '#ff6b6b', '#ff9f43', '#fcc419', '#51cf66', '#20c997', '#339af0', '#845ef7', '#f06595'];
 
+  const $ = (id) => document.getElementById(id);
   const els = {
-    stage: document.getElementById('stage'),
-    board: document.getElementById('board'),
-    tray: document.getElementById('tray'),
-    fx: document.getElementById('fx'),
-    pops: document.getElementById('pops'),
-    score: document.getElementById('score'),
-    best: document.getElementById('best'),
-    combo: document.getElementById('combo'),
-    comboX: document.getElementById('combo-x'),
-    comboLives: document.getElementById('combo-lives'),
-    status: document.getElementById('status'),
-    newGame: document.getElementById('new-game'),
+    stage: $('stage'),
+    board: $('board'),
+    tray: $('tray'),
+    fx: $('fx'),
+    pops: $('pops'),
+    score: $('score'),
+    best: $('best'),
+    name: $('mode-name'),
+    combo: $('combo'),
+    comboX: $('combo-x'),
+    comboLives: $('combo-lives'),
+    status: $('status'),
+    newGame: $('new-game'),
+    undo: $('undo'),
+    tabs: [...document.querySelectorAll('.tab')],
   };
 
   let state = null;
+  let prev = null;        // the game before the last placement, for the one undo
+  let mode = 'free';
+  let dailyKey = null;
+  let dailySeed = 0;
+  let ended = false;      // over and recorded
+  let ending = null;      // what the result card shows
+  let hideResult = null;
   let cellEls = [];
   let slotEls = [];
   let resultEl = null;
-  let best = 0;
-  let startBest = 0;
+  let storedBest = 0;
   let shownScore = 0;
   let drag = null;        // { slot, el, pitch, ... } while a piece is dragged
   let kb = null;          // { slot, r, c } while a piece is moved with the keyboard
@@ -304,19 +339,38 @@
 
   // ---------- storage
 
-  function load(key) {
-    try { return localStorage.getItem(key); } catch { return null; }
-  }
-  function save(key, value) {
-    try { localStorage.setItem(key, value); } catch { /* storage unavailable */ }
-  }
-  function remove(key) {
-    try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
+  // Old keys: the best becomes the free-play best in the stats, the saved
+  // game moves into the store. Both once.
+  (function migrate() {
+    const raw = Gamebox.readRaw('blocks-best');
+    if (raw != null) {
+      const old = parseInt(raw, 10) || 0;
+      if (old > 0) {
+        const st = store.get('stats') || Gamebox.emptyStats();
+        st.modes = st.modes || {};
+        const m = Object.assign({ played: 0, won: 0, streak: 0, maxStreak: 0, best: null, total: 0, last: null }, st.modes.free);
+        if (m.best == null || old > m.best) m.best = old;
+        st.modes.free = m;
+        store.set('stats', st);
+      }
+      Gamebox.removeRaw('blocks-best');
+    }
+    store.migrate('blocks-state', 'game', (v) => ({ state: JSON.parse(v), prev: null }));
+  })();
+
+  /** Random source for the next tray: Math.random, or the daily's seed for that deal. */
+  function rngFor(s) {
+    return mode === 'daily' ? Gamebox.rng(dealSeed(dailySeed, (s ? s.deals || 1 : 0) + 1)) : Math.random;
   }
 
   function saveGame() {
-    if (state.over) remove('blocks-state');
-    else save('blocks-state', JSON.stringify(state));
+    if (mode === 'daily') {
+      store.set('daily', { date: dailyKey, state, prev, done: ended, ending });
+    } else if (ended || !state.moves) {
+      store.remove('game');
+    } else {
+      store.set('game', { state, prev });
+    }
   }
 
   // ---------- building
@@ -332,6 +386,7 @@
     }
     resultEl = document.createElement('div');
     resultEl.className = 'result-card';
+    resultEl.id = 'result';
     resultEl.setAttribute('role', 'status');
     resultEl.hidden = true;
     els.stage.appendChild(resultEl);
@@ -346,7 +401,12 @@
       el.dataset.slot = String(k);
       el.addEventListener('pointerdown', onPointerDown);
       el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); startKeyboard(k); }
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        // With this piece already picked, Enter drops it: leave that to the document handler.
+        if (kb && kb.slot === k) return;
+        e.preventDefault();
+        e.stopPropagation();
+        startKeyboard(k);
       });
       els.tray.appendChild(el);
       slotEls.push(el);
@@ -430,7 +490,8 @@
   }
 
   function renderStats() {
-    els.best.textContent = String(best);
+    els.best.textContent = String(Math.max(storedBest, state.score));
+    els.undo.disabled = !prev || ended || state.over || !!state.undoUsed;
     const on = state.streak >= 2;
     els.combo.hidden = !on;
     if (on) {
@@ -622,8 +683,14 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.target.closest && e.target.closest('select, input, button, .result-card')) return;
+    if (Gamebox.ignoreKey(e, { allowModifiers: true })) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); undo(); }
+      return;
+    }
+    if (e.target.closest && e.target.closest('button, .result-card')) return;
+    if (e.key === 'n' || e.key === 'N') { requestNewGame(); return; }
+    if (e.key === 'u' || e.key === 'U' || e.key === 'z' || e.key === 'Z') { undo(); return; }
     if (['1', '2', '3'].includes(e.key)) { startKeyboard(Number(e.key) - 1); e.preventDefault(); return; }
     if (!kb) return;
     const shape = SHAPES[state.tray[kb.slot].shape];
@@ -654,16 +721,15 @@
   // ---------- playing
 
   function play(slot, r, c) {
-    const res = applyMove(state, slot, r, c);
+    if (ended) return false;
+    const res = applyMove(state, slot, r, c, rngFor(state));
     if (!res) return false;
     const before = state;
     state = res.state;
+    prev = state.undoUsed ? null : before;
     const ev = res.events;
-    if (state.score > best) {
-      best = state.score;
-      save('blocks-best', String(best));
-    }
     saveGame();
+    Gamebox.sound(ev.lines > 0 ? 'clear' : 'place');
 
     // Placed blocks drop in; cleared ones keep their colour while they sweep away.
     const token = ++clearToken;
@@ -686,6 +752,7 @@
     renderStats();
     renderTray(ev.dealt);
     if (state.over) {
+      finish();
       clearTimeout(overTimer);
       overTimer = setTimeout(gameOver, ev.lines ? 900 : 450);
     }
@@ -805,8 +872,8 @@
     fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  /** Particles at a stage point; the canvas reaches FX_PAD px past the stage on every side. */
-  const FX_PAD = 60;
+  /** Particles at a stage point; the canvas covers the stage and clips them there. */
+  const FX_PAD = 0;
   function burst(x, y, color, delay, count, speed = 4.5) {
     for (let k = 0; k < count; k++) {
       const a = Math.random() * Math.PI * 2;
@@ -853,48 +920,81 @@
 
   // ---------- game flow
 
+  /** The daily streak the stats will show once this daily is recorded. */
+  function streakAfter(value) {
+    const r = { mode: 'daily', won: true, value, better: 'high', daily: dailyKey };
+    return Gamebox.currentDailyStreak(Gamebox.applyResult(Gamebox.loadStats(), r).stats, dailyKey);
+  }
+
+  /** No room left: record the game at once, so a quick reload cannot lose it. */
+  function finish() {
+    if (!ended) {
+      ended = true;
+      prev = null;
+      let r;
+      if (mode === 'daily') {
+        const text = shareText(Gamebox.dayNumber(dailyKey), state.score, streakAfter(state.score));
+        // A finished daily counts as played and keeps the streak going.
+        r = Gamebox.record({ mode: 'daily', won: true, value: state.score, daily: dailyKey, text });
+        ending = { text };
+      } else {
+        r = Gamebox.record({ mode: 'free', won: false, value: state.score });
+        ending = {};
+      }
+      Object.assign(ending, { score: state.score, moves: state.moves, best: r.best, newBest: r.newBest });
+      storedBest = Gamebox.best(mode) || 0;
+      saveGame();
+      renderStats();
+      Gamebox.sound('lose');
+    }
+  }
+
+  /** Grey the board, then show the card. */
   function gameOver() {
+    finish();
     els.board.classList.add('over');
     cellEls.forEach((el, i) => el.style.setProperty('--w', `${(Math.floor(i / SIZE) + (i % SIZE)) * 35}ms`));
     els.status.textContent = 'No room left for any piece.';
-    setTimeout(showResult, reduceMotion ? 200 : 900);
+    showResult();
   }
 
   function showResult() {
-    if (!state.over) return;
-    resultEl.innerHTML = '';
-    const h = document.createElement('h2');
-    h.textContent = 'Out of room!';
-    const sc = document.createElement('p');
-    sc.className = 'result-score';
-    sc.textContent = String(state.score);
-    const p = document.createElement('p');
-    p.textContent = `${state.moves} pieces placed`;
-    const p2 = document.createElement('p');
-    p2.className = 'result-best';
-    const isBest = state.score > startBest && state.score > 0;
-    p2.textContent = isBest ? '★ New best score!' : `Best ${best}`;
-    if (isBest) p2.classList.add('new');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn';
-    btn.textContent = 'Play again';
-    btn.addEventListener('click', () => start(null));
-    resultEl.append(h, sc, p, p2, btn);
-    resultEl.hidden = false;
-    btn.focus();
+    const e = ending;
+    const daily = mode === 'daily';
+    if (hideResult) hideResult();
+    hideResult = Gamebox.showResult(resultEl, {
+      title: 'Out of room!',
+      lines: [
+        `${e.score} points · ${e.moves} pieces placed`,
+        e.newBest || e.best === e.score ? null : `Best ${e.best}`,
+        daily ? `Daily #${Gamebox.dayNumber(dailyKey)} is done. A new one comes tomorrow.` : null,
+      ],
+      newBest: e.newBest,
+      newBestText: '★ New best score!',
+      share: daily ? e.text : null,
+      actions: daily
+        ? [{ label: 'Free play', primary: true, onClick: () => setMode('free') }]
+        : [{ label: 'New game', primary: true, onClick: () => start(null) }],
+      delay: reduceMotion ? 200 : 900,
+    });
   }
 
-  function start(saved) {
+  /** Show a game: a fresh one (saved = null) or a saved one. */
+  function start(saved, opts = {}) {
     clearTimeout(overTimer);
     cancelKeyboard();
     clearGhost();
-    state = saved || newGame();
-    startBest = best;
+    if (hideResult) hideResult();
+    hideResult = null;
+    state = saved || newGame(rngFor(null));
+    prev = opts.prev || null;
+    ended = !!opts.ended;
+    ending = opts.ending || null;
+    storedBest = Gamebox.best(mode) || 0;
     shownScore = state.score;
     els.score.textContent = String(state.score);
     els.board.classList.remove('over');
-    resultEl.hidden = true;
+    els.status.textContent = '';
     renderBoard();
     renderStats();
     renderTray(!saved);
@@ -902,24 +1002,86 @@
     if (state.over) gameOver();
   }
 
+  function undo() {
+    if (!prev || ended || state.over || state.undoUsed || drag) return;
+    clearTimeout(overTimer);
+    cancelKeyboard();
+    clearGhost();
+    state = Object.assign({}, prev, { undoUsed: true });
+    prev = null;
+    shownScore = state.score;
+    els.score.textContent = String(state.score);
+    renderBoard();
+    renderStats();
+    renderTray(false);
+    saveGame();
+    Gamebox.sound('tap');
+    els.status.textContent = 'Last piece taken back. That was your one undo.';
+  }
+
+  function loadFree() {
+    const saved = store.get('game');
+    const s = saved && saved.state;
+    if (isValidState(s) && canPlaceAny(s.board, s.tray)) start(s, { prev: isValidState(saved.prev) ? saved.prev : null });
+    else start(null);
+  }
+
+  /** Today's daily: the same trays for everyone, one game a day. */
+  function loadDaily() {
+    dailyKey = Gamebox.today();
+    dailySeed = Gamebox.dailySeed('blocks', dailyKey);
+    const saved = store.get('daily');
+    if (saved && saved.date === dailyKey && saved.state) {
+      start(saved.state, { prev: saved.prev, ended: saved.done, ending: saved.ending });
+    } else {
+      start(null);
+    }
+  }
+
+  /** A started free-play game the player walks away from still counts. */
+  function abandon() {
+    if (mode !== 'free' || ended || !state.moves) return;
+    Gamebox.record({ mode: 'free', won: false, value: state.score });
+    ended = true;
+    store.remove('game');
+  }
+
+  async function requestNewGame() {
+    if (mode === 'daily') return;
+    if (state.moves && !ended && !state.over) {
+      const ok = await Gamebox.confirm({ title: 'Start a new game?', message: 'Your current game will be lost.', ok: 'New game' });
+      if (!ok) return;
+    }
+    abandon();
+    start(null);
+  }
+
+  function setMode(m) {
+    mode = m;
+    store.set('mode', m);
+    for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
+    els.newGame.hidden = m === 'daily';
+    els.name.hidden = m !== 'daily';
+    els.name.textContent = `Daily #${Gamebox.dayNumber()}`;
+    if (m === 'daily') loadDaily(); else loadFree();
+  }
+
   function init() {
     buildBoard();
-    best = parseInt(load('blocks-best'), 10) || 0;
-    let saved = null;
-    try {
-      const s = JSON.parse(load('blocks-state'));
-      if (isValidState(s)) saved = s;
-    } catch { /* no saved game */ }
-    if (saved) saved.over = !canPlaceAny(saved.board, saved.tray);
-    start(saved);
-    els.newGame.addEventListener('click', () => {
-      if (!state.over && state.moves > 0 && !confirm('Start a new game? This one will be lost.')) return;
-      start(null);
-    });
+    els.newGame.addEventListener('click', requestNewGame);
+    els.undo.addEventListener('click', undo);
+    for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); });
     window.addEventListener('resize', () => {
       fxCtx = null;
       if (state) renderTray(false);
     });
+    // A new day while the finished (or untouched) daily is open: deal the new one.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || mode !== 'daily') return;
+      if (Gamebox.today() !== dailyKey && (ended || !state.moves)) setMode('daily');
+    });
+    const wanted = Gamebox.param('mode');
+    setMode(wanted === 'daily' || wanted === 'free' ? wanted : store.get('mode') === 'daily' ? 'daily' : 'free');
   }
 
   init();

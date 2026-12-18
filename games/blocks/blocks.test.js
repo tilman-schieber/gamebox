@@ -280,3 +280,45 @@ test('random games run to completion with consistent scores', () => {
     assert.ok(s.over);
   }
 });
+
+test('daily trays come from per-deal seeds: same for everyone, same after a resume', () => {
+  const Gamebox = require('../shared/gamebox.js');
+  const seed = Gamebox.dailySeed('blocks', '2026-12-18');
+  const rngFor = (s) => Gamebox.rng(B.dealSeed(seed, (s ? s.deals : 0) + 1));
+  // Greedy play: first piece at the first spot it fits.
+  const play = (s, n) => {
+    for (let k = 0; k < n && !s.over; k++) {
+      let done = false;
+      for (let slot = 0; slot < B.TRAY && !done; slot++) {
+        if (!s.tray[slot]) continue;
+        for (let i = 0; i < B.SIZE * B.SIZE && !done; i++) {
+          const res = B.applyMove(s, slot, Math.floor(i / B.SIZE), i % B.SIZE, rngFor(s));
+          if (res) { s = res.state; done = true; }
+        }
+      }
+    }
+    return s;
+  };
+  const a = play(B.newGame(rngFor(null)), 20);
+  const b = play(B.newGame(rngFor(null)), 20);
+  assert.deepStrictEqual(a.tray, b.tray);
+  assert.deepStrictEqual(a.board, b.board);
+  assert.ok(a.deals > 3, 'several trays were dealt');
+  // Resume from saved JSON halfway: the rest is the same.
+  const half = JSON.parse(JSON.stringify(play(B.newGame(rngFor(null)), 10)));
+  assert.deepStrictEqual(play(half, 10).board, a.board);
+  // Another day deals something else.
+  const other = Gamebox.dailySeed('blocks', '2026-12-19');
+  assert.notDeepStrictEqual(B.newGame(Gamebox.rng(B.dealSeed(other, 1))).tray, B.newGame(rngFor(null)).tray);
+});
+
+test('undo flag carries through moves, share text', () => {
+  const Gamebox = require('../shared/gamebox.js');
+  const s = Object.assign(B.newGame(Gamebox.rng(7)), { undoUsed: true });
+  const slot = s.tray.findIndex(Boolean);
+  let res = null;
+  for (let i = 0; i < 64 && !res; i++) res = B.applyMove(s, slot, Math.floor(i / 8), i % 8, Gamebox.rng(8));
+  assert.strictEqual(res.state.undoUsed, true);
+  assert.strictEqual(B.shareText(352, 980), 'Popgrid #352 🟪 980');
+  assert.strictEqual(B.shareText(352, 980, 2), 'Popgrid #352 🟪 980 🔥2');
+});
