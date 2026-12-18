@@ -2,25 +2,19 @@
 
 .container { max-width: 560px; }
 
-.info {
+/* Prev / level select / next: the select takes the free width. */
+.level-picker {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 220px;
 }
 
-.title {
-  font-size: 1.2rem;
-  font-weight: 800;
-  color: var(--text-strong);
-}
-
-.moves {
-  font-weight: 700;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.controls select { flex: 1; min-width: 0; }
+.level-picker[hidden] { display: none; }
+.level-picker label { flex: 1; min-width: 0; }
+.level-picker select { width: 100%; }
+.level-picker .btn { padding: 9px 14px; }
 
 /* ---------- board ---------- */
 
@@ -241,6 +235,44 @@
   60%      { transform: translateY(-2px); }
 }
 
+/* ---------- result card and hints ---------- */
+
+.board-wrap {
+  position: relative;
+  align-self: center;
+}
+
+/* The card is a centred panel; the board around it (and its empty corners) stays unblurred. */
+.board-wrap .result-card {
+  background: none;
+  backdrop-filter: none;
+}
+
+.board-wrap .result-inner { background: var(--surface); }
+
+/* Hint: the walk to the next push, and the crate to push. */
+.cell.hint::before {
+  content: "";
+  position: absolute;
+  inset: 38%;
+  border-radius: 50%;
+  background: var(--focus);
+  opacity: 0.8;
+}
+
+.crate.hint::after {
+  content: "";
+  position: absolute;
+  inset: 4%;
+  border-radius: 8px;
+  border: 3px solid var(--focus);
+  animation: hint-pulse 1s ease-in-out infinite;
+}
+
+@keyframes hint-pulse {
+  50% { opacity: 0.35; }
+}
+
 /* ---------- actions ---------- */
 
 .actions {
@@ -252,4 +284,5 @@
 @media (prefers-reduced-motion: reduce) {
   .sprite, .crate { transition: none; }
   .sprite svg, .sprite .leg, .sprite .arm { animation: none !important; }
+  .crate.hint::after { animation: none; }
 }

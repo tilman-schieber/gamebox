@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sokoban</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -20,23 +21,40 @@
     </header>
 
     <div class="controls">
-      <button id="prev" class="btn" type="button">‹ Prev</button>
-      <select id="level" aria-label="Level"></select>
-      <button id="next" class="btn" type="button">Next ›</button>
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="levels" aria-pressed="true">Levels</button>
+      </div>
+      <div class="level-picker" id="level-picker">
+        <button id="prev" class="btn ghost" type="button" aria-label="Previous level">‹</button>
+        <label>Level
+          <select id="level"></select>
+        </label>
+        <button id="next" class="btn ghost" type="button" aria-label="Next level">›</button>
+      </div>
     </div>
 
-    <div class="info">
-      <span id="title" class="title"></span>
-      <span id="moves" class="moves"></span>
+    <div class="stats">
+      <p class="stat name" id="name" hidden></p>
+      <p class="stat">Moves <strong id="moves">0</strong></p>
+      <p class="stat">Pushes <strong id="pushes">0</strong></p>
+      <p class="stat">Crates <strong id="crates">0/0</strong></p>
+      <p class="stat">Par <strong id="par"></strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
     </div>
 
-    <div id="board" class="board"></div>
+    <div class="board-wrap">
+      <div id="board" class="board"></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
 
     <div class="actions">
-      <button id="undo" class="btn" type="button">Undo</button>
-      <button id="restart" class="btn" type="button">Restart</button>
+      <button id="undo" class="btn ghost" type="button">Undo</button>
+      <button id="restart" class="btn ghost" type="button">Restart</button>
+      <button id="hint" class="btn ghost" type="button">Hint</button>
     </div>
-    <p class="help">Push every crate onto a target. Move with the arrow keys or WASD, swipe, or tap a cell to walk there. Tap a crate next to the worker to push it. <kbd>U</kbd> or <kbd>Z</kbd> undoes, <kbd>R</kbd> restarts.</p>
+    <p class="status" id="status" aria-live="polite"></p>
+    <p class="help">Push every crate onto a target in as few moves as you can. Move with the arrow keys or WASD, swipe, or tap a cell to walk there; tap a crate next to the worker to push it. <kbd>U</kbd>, <kbd>Z</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes. <kbd>R</kbd> restarts the level — Undo brings your moves back. <kbd>H</kbd> shows the next step of a solution from where you are (a hinted solve sets no best). <kbd>N</kbd> goes to the next level once solved.</p>
   </main>
 
   <script src="levels.js"></script>
