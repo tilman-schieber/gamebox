@@ -253,17 +253,28 @@
     render();
   }
 
-  // A little worker: head, torso, arms and legs. The limbs are animated by CSS.
+  // A little worker in a hard hat, in three-quarter view facing right (flipped to face left).
+  // Limbs are groups so the CSS can swing them around the hip and shoulder.
   const SPRITE_SVG = `
     <svg viewBox="0 0 40 40" aria-hidden="true">
-      <path class="leg leg-l" d="M20 27 L15 37" />
-      <path class="leg leg-r" d="M20 27 L25 37" />
-      <path class="torso" d="M13.5 19 Q20 15.5 26.5 19 L26.5 30 Q20 33 13.5 30 Z" />
-      <path class="arm arm-l" d="M14 20 L8.5 27" />
-      <path class="arm arm-r" d="M26 20 L31.5 27" />
-      <circle class="head" cx="20" cy="11" r="6.5" />
-      <path class="hair" d="M13.5 10.5 Q14 3.5 20 4.5 Q26.5 4 26.5 10.5 Q23 6.5 13.5 10.5 Z" />
-      <circle class="eye" cx="22.5" cy="11" r="1" />
+      <ellipse class="shadow" cx="20" cy="37.2" rx="10" ry="2" />
+      <g class="leg leg-l"><path d="M16.8 28 L16.2 34.5" /><ellipse class="boot" cx="16.9" cy="35.4" rx="2.9" ry="1.7" /></g>
+      <g class="leg leg-r"><path d="M23.2 28 L23.8 34.5" /><ellipse class="boot" cx="24.5" cy="35.4" rx="2.9" ry="1.7" /></g>
+      <g class="arm arm-l"><path d="M13.2 21 L10.6 27.2" /><circle class="hand" cx="10.3" cy="28" r="2.1" /></g>
+      <path class="shirt" d="M12 23 Q12 19 16 19 L24 19 Q28 19 28 23 L28 26 L12 26 Z" />
+      <path class="overalls" d="M13.5 22 L26.5 22 L26.5 30 Q26.5 31.5 25 31.5 L15 31.5 Q13.5 31.5 13.5 30 Z" />
+      <circle class="button" cx="15.8" cy="23.6" r="0.9" />
+      <circle class="button" cx="24.2" cy="23.6" r="0.9" />
+      <g class="arm arm-r"><path d="M26.8 21 L29.4 27.2" /><circle class="hand" cx="29.7" cy="28" r="2.1" /></g>
+      <circle class="head" cx="20" cy="12.6" r="7.6" />
+      <ellipse class="cheek" cx="16.6" cy="15.4" rx="1.3" ry="0.8" />
+      <ellipse class="cheek" cx="25.4" cy="15.4" rx="1.3" ry="0.8" />
+      <ellipse class="eye" cx="18.4" cy="12.6" rx="1.05" ry="1.45" />
+      <ellipse class="eye" cx="23.4" cy="12.6" rx="1.05" ry="1.45" />
+      <path class="mouth" d="M19.6 16 Q21.2 17.3 22.8 16" />
+      <path class="hat" d="M12 9.6 Q12.2 2.6 20 2.6 Q27.8 2.6 28 9.6 Z" />
+      <rect class="hat" x="10.8" y="8.6" width="20.4" height="2.6" rx="1.3" />
+      <rect class="hat-ridge" x="18.8" y="2.8" width="2.4" height="6" rx="1" />
     </svg>`;
 
   /** Position an element on the board grid, using its --r and --c. */

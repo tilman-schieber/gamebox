@@ -82,20 +82,22 @@
   background-repeat: repeat-y, no-repeat, no-repeat, no-repeat;
 }
 
-/* A target: a ring marking where a crate should go. */
+/* A target: a ring around a dot, drawn as an SVG mask so it stays crisp at any cell size. */
 .cell.target::after {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 36%;
-  height: 36%;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  border: 3px dashed var(--accent);
-  box-sizing: border-box;
-  opacity: 0.9;
+  inset: 22%;
+  background: var(--goal);
+  -webkit-mask: var(--goal-shape) center / contain no-repeat;
+  mask: var(--goal-shape) center / contain no-repeat;
 }
+
+.board {
+  --goal: #d9603b;
+  --goal-shape: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><circle cx='10' cy='10' r='8' fill='none' stroke='black' stroke-width='2.2'/><circle cx='10' cy='10' r='3.4'/></svg>");
+}
+
+:root[data-theme="dark"] .board { --goal: #f08a62; }
 
 /* Worker and crates sit on the grid and slide between cells. */
 .sprite,
@@ -138,7 +140,7 @@
 
 /* ---------- worker ---------- */
 
-.sprite { z-index: 3; padding: calc(var(--cell) * 0.04); }
+.sprite { z-index: 3; padding: calc(var(--cell) * 0.02); }
 
 .sprite svg {
   width: 100%;
@@ -149,18 +151,31 @@
 /* Flip with `scale`, not `transform`, so the walk animation can use `transform`. */
 .sprite[data-facing="left"] svg { scale: -1 1; }
 
-.sprite .torso { fill: #2f6fdb; stroke: #173b75; stroke-width: 1.2; }
-.sprite .head  { fill: #f2c29b; stroke: #7a4d1d; stroke-width: 1.2; }
-.sprite .hair  { fill: #4a2c17; }
-.sprite .eye   { fill: #222; }
-.sprite .leg,
-.sprite .arm {
+.sprite .shadow    { fill: rgb(0 0 0 / 0.18); }
+.sprite .shirt     { fill: #f08c2e; stroke: #9a4d12; stroke-width: 0.9; }
+.sprite .overalls  { fill: #2f6fdb; stroke: #173b75; stroke-width: 1; }
+.sprite .button    { fill: #f6c431; }
+.sprite .head      { fill: #f5c9a0; stroke: #8a5a2b; stroke-width: 1; }
+.sprite .cheek     { fill: #ef8f7a; opacity: 0.55; }
+.sprite .eye       { fill: #1f1f24; }
+.sprite .mouth     { fill: none; stroke: #6b3a1c; stroke-width: 0.9; stroke-linecap: round; }
+.sprite .hat       { fill: #f6c431; stroke: #a87a0c; stroke-width: 1; }
+.sprite .hat-ridge { fill: #ffd95c; stroke: #a87a0c; stroke-width: 0.6; }
+.sprite .hand      { fill: #f5c9a0; stroke: #8a5a2b; stroke-width: 0.8; }
+.sprite .boot      { fill: #3a2a20; }
+.sprite .leg path,
+.sprite .arm path {
   fill: none;
   stroke-linecap: round;
-  stroke-width: 4.2;
 }
-.sprite .leg  { stroke: #2b2b33; transform-box: view-box; transform-origin: 20px 27px; }
-.sprite .arm  { stroke: #2f6fdb; transform-box: view-box; transform-origin: 20px 20px; }
+.sprite .leg path { stroke: #23417f; stroke-width: 4.6; }
+.sprite .arm path { stroke: #f08c2e; stroke-width: 3.6; }
+.sprite .leg,
+.sprite .arm { transform-box: view-box; }
+.sprite .leg-l { transform-origin: 16.8px 28px; }
+.sprite .leg-r { transform-origin: 23.2px 28px; }
+.sprite .arm-l { transform-origin: 13.2px 21px; }
+.sprite .arm-r { transform-origin: 26.8px 21px; }
 
 /* Walking: legs stride and arms swing. */
 .sprite.walking .leg-l { animation: stride-a 0.22s ease-in-out; }
