@@ -685,7 +685,7 @@
     render({ dir, pushed });
     if (Sokoban.isWon(level, state.boxes)) { finish(); return true; }
     const [r, c] = state.player.map((v, k) => v + Sokoban.DIRS[dir][k]);
-    Gamebox.sound(pushed && level.target[r][c] ? 'place' : 'move');
+    Gamebox.sound(!pushed ? 'step' : level.target[r][c] ? 'place' : 'push');
     save();
     return true;
   }
@@ -696,6 +696,7 @@
     state = history.pop();
     setStatus('');
     render();
+    Gamebox.sound('tap');
     save();
   }
 

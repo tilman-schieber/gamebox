@@ -739,6 +739,8 @@
   }
 
   // Each sound: list of [type, startFreq, endFreq, startTime, duration, gain].
+  // Type 'noise' plays white noise through a lowpass filter whose cutoff sweeps
+  // from startFreq to endFreq.
   const SOUNDS = {
     tap:    [['triangle', 660, 620, 0, 0.05, 0.12]],
     move:   [['triangle', 420, 380, 0, 0.06, 0.10]],
@@ -750,7 +752,21 @@
     error:  [['square', 160, 120, 0, 0.12, 0.06]],
     win:    [['triangle', 523, 523, 0, 0.12, 0.16], ['triangle', 659, 659, 0.1, 0.12, 0.16], ['triangle', 784, 784, 0.2, 0.12, 0.16], ['triangle', 1047, 1047, 0.3, 0.3, 0.16]],
     lose:   [['triangle', 392, 370, 0, 0.18, 0.14], ['triangle', 330, 311, 0.16, 0.18, 0.14], ['triangle', 262, 233, 0.32, 0.35, 0.14]],
+    step:   [['sine', 190, 140, 0, 0.035, 0.035]],
+    push:   [['noise', 700, 250, 0, 0.11, 0.07], ['triangle', 110, 70, 0, 0.12, 0.08]],
+    boom:   [['noise', 2400, 120, 0, 0.4, 0.28], ['sine', 95, 40, 0, 0.32, 0.22]],
+    flag:   [['triangle', 1250, 1150, 0, 0.03, 0.07]],
   };
+
+  let noiseBuf = null;
+  function noise(ac) {
+    if (!noiseBuf) {
+      noiseBuf = ac.createBuffer(1, Math.ceil(ac.sampleRate * 0.5), ac.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    return noiseBuf;
+  }
 
   /** Play a short sound by name, if the player switched sound on. */
   function sound(name) {
@@ -760,15 +776,27 @@
     if (!ac) return;
     const t0 = ac.currentTime + 0.005;
     for (const [type, f0, f1, at, dur, gain] of parts) {
-      const osc = ac.createOscillator();
       const g = ac.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(f0, t0 + at);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + at + dur);
+      let osc;
+      if (type === 'noise') {
+        osc = ac.createBufferSource();
+        osc.buffer = noise(ac);
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(f0, t0 + at);
+        lp.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + at + dur);
+        osc.connect(lp).connect(g);
+      } else {
+        osc = ac.createOscillator();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f0, t0 + at);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + at + dur);
+        osc.connect(g);
+      }
       g.gain.setValueAtTime(0.0001, t0 + at);
       g.gain.exponentialRampToValueAtTime(gain, t0 + at + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
-      osc.connect(g).connect(ac.destination);
+      g.connect(ac.destination);
       osc.start(t0 + at);
       osc.stop(t0 + at + dur + 0.02);
     }

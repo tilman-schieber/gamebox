@@ -592,6 +592,7 @@
   function undo() {
     if (!history.length || solved) return;
     board = history.pop();
+    Gamebox.sound('tap');
     wrong = new Set();
     render();
     saveBoard();

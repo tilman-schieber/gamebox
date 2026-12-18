@@ -926,6 +926,7 @@
   function undo() {
     if (!history.length || finished) return;
     marks = history.pop();
+    Gamebox.sound('tap');
     pendingHint = null;
     setStatus('');
     render(-1, false);

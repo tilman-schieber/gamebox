@@ -356,7 +356,7 @@
     state.moves++;
     if (!timer.running) timer.start();
     if (fn === Minesweeper.flag) {
-      Gamebox.sound('place');
+      Gamebox.sound('flag');
       if (navigator.vibrate) navigator.vibrate(25);
     } else if (state.status === 'playing') {
       Gamebox.sound('tap');
@@ -394,7 +394,7 @@
       daily: daily ? state.key : undefined,
       text: daily ? shareText(won, secs, streak) : undefined,
     });
-    Gamebox.sound(won ? 'win' : 'lose');
+    Gamebox.sound(won ? 'win' : 'boom');
     if (!won && navigator.vibrate) navigator.vibrate([60, 40, 120]);
     renderBest();
     showCard(true, res);

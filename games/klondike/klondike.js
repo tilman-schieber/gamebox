@@ -867,6 +867,7 @@
     if (over || finale || !history.length) return;
     stopAuto();
     st = history.pop();
+    Gamebox.sound('tap');
     held = null;
     clearHint();
     if (stuck) closeStuck();

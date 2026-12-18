@@ -916,6 +916,7 @@
   function undo() {
     if (busy || game.won || !game.history.length) return;
     game.tubes = game.history.pop();
+    Gamebox.sound('tap');
     game.moves = Math.max(0, game.moves - 1);
     selected = -1;
     combo = 0;

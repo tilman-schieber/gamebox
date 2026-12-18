@@ -843,9 +843,13 @@
     view = drag ? Links.applyDrag(game, drag) : game;
     render();
     const now = performance.now();
+    let cut = false;
     for (let k = 0; k < game.pairs.length; k++) {
       if (Links.isConnected(view, k) && !Links.isConnected(before, k)) onLinked(k, now);
+      // The drag cut through another finished line.
+      else if (drag && k !== drag.color && Links.isConnected(before, k) && !Links.isConnected(view, k)) cut = true;
     }
+    if (cut) Gamebox.sound('error');
     if (drag && Links.isSolved(view)) {
       commit();
       finish();
@@ -1014,6 +1018,7 @@
     view = game;
     say('Board cleared — Undo brings it back.');
     render();
+    Gamebox.sound('tap');
     saveProgress();
   }
 
@@ -1024,6 +1029,7 @@
     view = game;
     say('');
     render();
+    Gamebox.sound('tap');
     saveProgress();
   }
 
