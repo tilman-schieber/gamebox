@@ -4,7 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gamebox</title>
+  <meta name="description" content="Small puzzle, arcade and card games with a daily challenge for each. No ads, no accounts.">
+  <meta name="theme-color" content="#faf8ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1d1c1a" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <script src="games/shared/theme.js"></script>
+  <script src="games/shared/gamebox.js"></script>
   <link rel="stylesheet" href="games/shared/theme.css">
   <link rel="stylesheet" href="games/shared/base.css">
   <style>
@@ -45,8 +52,8 @@
     .art svg { height: 110px; max-width: 85%; transition: transform 0.25s ease; }
     .card:hover .art svg { transform: scale(1.06) rotate(-2deg); }
 
-    .text { padding: 14px 16px 18px; }
-    .text h2 { margin: 0 0 4px; font-size: 1.2rem; color: var(--text-strong); }
+    .text { display: flex; flex-direction: column; flex: 1; padding: 14px 16px 16px; }
+    .text h3 { margin: 0 0 4px; font-size: 1.2rem; color: var(--text-strong); }
     .text p { margin: 0; font-size: 0.92rem; line-height: 1.45; color: var(--text-muted); }
 
     @media (max-width: 560px) {
@@ -54,7 +61,9 @@
       .art { height: 110px; }
       .art svg { height: 80px; }
       .text { padding: 10px 12px 14px; }
-      .text h2 { font-size: 1.05rem; }
+      .text h3 { font-size: 1.05rem; }
+      .today-list { gap: 6px; }
+      .chip { font-size: 13px; padding: 5px 10px; }
       .text p { font-size: 0.82rem; }
     }
 
@@ -62,6 +71,70 @@
       .card, .art svg { transition: none; }
       .card:hover, .card:hover .art svg { transform: none; }
     }
+  
+    .group { display: flex; flex-direction: column; gap: 12px; }
+
+    .group-title, .today h2 {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    /* Per-game progress under the description: daily done, streak, games played. */
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: auto !important;
+      padding-top: 10px;
+      font-size: 12px !important;
+      font-weight: 700;
+    }
+
+    .meta:empty { display: none; }
+    .meta span { padding: 2px 8px; border-radius: 999px; background: var(--highlight); color: var(--text); }
+    .meta .done { background: var(--accent); color: var(--on-accent); }
+
+    /* Today's dailies. */
+    .today {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px 18px 18px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .today-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .today-count { font-weight: 800; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+
+    .today-bar { height: 6px; border-radius: 999px; background: var(--highlight); overflow: hidden; }
+    .today-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width 0.4s ease; }
+
+    .today-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .chip:hover { border-color: var(--accent); }
+    .chip.done { background: var(--highlight); border-color: transparent; color: var(--text-muted); }
+    .chip.done::before { content: "✓"; color: var(--accent); }
   </style>
 </head>
 <body>
@@ -69,85 +142,34 @@
     <header class="header">
       <div>
         <h1 class="logo">Gamebox</h1>
-        <p class="intro">Small puzzle and card games. No ads, no accounts.</p>
+        <p class="intro">Small puzzle, arcade and card games. No ads, no accounts.</p>
       </div>
       <button class="theme-toggle" type="button" data-theme-toggle></button>
     </header>
 
-    <div class="grid">
-      <a class="card" href="games/2048/">
-        <div class="art">
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <rect width="100" height="100" rx="8" fill="#bbada0"/>
-            <rect x="6" y="6" width="41" height="41" rx="5" fill="#eee4da"/>
-            <rect x="53" y="6" width="41" height="41" rx="5" fill="#f2b179"/>
-            <rect x="6" y="53" width="41" height="41" rx="5" fill="#f67c5f"/>
-            <rect x="53" y="53" width="41" height="41" rx="5" fill="#edc22e"/>
-            <g font-family="system-ui, sans-serif" font-weight="800" text-anchor="middle">
-              <text x="26.5" y="35" font-size="22" fill="#776e65">2</text>
-              <text x="73.5" y="35" font-size="22" fill="#fff">8</text>
-              <text x="26.5" y="82" font-size="20" fill="#fff">64</text>
-              <text x="73.5" y="80" font-size="13" fill="#fff">2048</text>
-            </g>
-          </svg>
-        </div>
-        <div class="text">
-          <h2>2048</h2>
-          <p>Slide the tiles and merge equal numbers until you reach 2048.</p>
-        </div>
-      </a>
+    <section class="today" aria-labelledby="today-title">
+      <div class="today-head">
+        <h2 id="today-title">Today’s dailies · <span id="day-number"></span></h2>
+        <span class="today-count" id="today-count"></span>
+      </div>
+      <div class="today-bar" aria-hidden="true"><span id="today-bar"></span></div>
+      <ul class="today-list" id="today-list"></ul>
+    </section>
 
-      <a class="card" href="games/merge-drop/">
-        <div class="art">
-          <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="8" y="6" width="84" height="88" rx="16" fill="#1f1b3a"/><line x1="12" y1="28" x2="88" y2="28" stroke="#8f86b8" stroke-width="2" stroke-dasharray="4 4"/><circle cx="63" cy="70" r="22" fill="#ffd84a"/><circle cx="29" cy="76" r="15" fill="#f39a62"/><circle cx="33" cy="50" r="11" fill="#5fd6e8"/><circle cx="52" cy="17" r="7" fill="#ff8fb1"/><circle cx="57" cy="67" r="2.6" fill="#2b2140"/><circle cx="69" cy="67" r="2.6" fill="#2b2140"/><path d="M58 75 q5 4 10 0" stroke="#2b2140" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="25" cy="74" r="1.8" fill="#2b2140"/><circle cx="33" cy="74" r="1.8" fill="#2b2140"/><circle cx="30" cy="48" r="1.4" fill="#2b2140"/><circle cx="36" cy="48" r="1.4" fill="#2b2140"/><circle cx="20" cy="18" r="1.2" fill="#ffffff"/><circle cx="78" cy="40" r="1" fill="#ffffff"/><circle cx="80" cy="14" r="1.4" fill="#ffffff"/></svg>
-        </div>
-        <div class="text">
-          <h2>Plopnova</h2>
-          <p>Drop little planets into a jar. Two of a kind fuse into something bigger, all the way up to a supernova.</p>
-        </div>
-      </a>
-
-      <a class="card" href="games/blocks/">
-        <div class="art">
-          <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="4" y="4" width="92" height="92" rx="14" fill="#bbada0"/><g fill="#e4dcd2"><rect x="12" y="12" width="17" height="17" rx="4"/><rect x="33" y="12" width="17" height="17" rx="4"/><rect x="54" y="12" width="17" height="17" rx="4"/><rect x="75" y="33" width="17" height="17" rx="4"/><rect x="54" y="33" width="17" height="17" rx="4"/><rect x="12" y="75" width="17" height="17" rx="4"/><rect x="33" y="75" width="17" height="17" rx="4"/></g><rect x="75" y="12" width="17" height="17" rx="4" fill="#339af0"/><rect x="12" y="33" width="17" height="17" rx="4" fill="#ff6b6b"/><rect x="33" y="33" width="17" height="17" rx="4" fill="#ff6b6b"/><rect x="12" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="33" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="54" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="75" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="54" y="75" width="17" height="17" rx="4" fill="#845ef7"/><rect x="75" y="75" width="17" height="17" rx="4" fill="#20c997"/><g fill="#fff" opacity="0.55"><circle cx="18" cy="39" r="2.2"/><circle cx="39" cy="39" r="2.2"/><circle cx="18" cy="60" r="2.2"/><circle cx="39" cy="60" r="2.2"/><circle cx="60" cy="60" r="2.2"/><circle cx="81" cy="60" r="2.2"/><circle cx="81" cy="18" r="2.2"/><circle cx="60" cy="81" r="2.2"/><circle cx="81" cy="81" r="2.2"/></g></svg>
-        </div>
-        <div class="text">
-          <h2>Popgrid</h2>
-          <p>Drag blocks onto an 8×8 grid, pop full rows and columns, and chain clears into big combos.</p>
-        </div>
-      </a>
-
-      <a class="card" href="games/pour/">
-        <div class="art">
-          <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="6" y="84" width="88" height="6" rx="3" fill="#a89a8a"/><g stroke="#8f8578" stroke-width="2.5"><path d="M14 40v34a8 8 0 0 0 16 0V40" fill="#fff8"/><path d="M42 30v44a8 8 0 0 0 16 0V30" fill="#fff8"/><path d="M70 40v34a8 8 0 0 0 16 0V40" fill="#fff8"/></g><path d="M15.3 58h13.4v16a6.7 6.7 0 0 1-13.4 0z" fill="#e69f00"/><rect x="15.3" y="46" width="13.4" height="12" fill="#56b4e9"/><path d="M43.3 42h13.4v32a6.7 6.7 0 0 1-13.4 0z" fill="#cc79a7"/><rect x="44" y="21" width="12" height="11" rx="2.5" fill="#c08a55"/><path d="M71.3 62h13.4v12a6.7 6.7 0 0 1-13.4 0z" fill="#009e73"/><rect x="71.3" y="50" width="13.4" height="12" fill="#0072b2"/><circle cx="22" cy="68" r="2.5" fill="#5a3d00"/><path d="M50 52l3.5 6h-7z M50 64l3.5 6h-7z" fill="#fff"/><rect x="75.5" y="65" width="5" height="5" fill="#fff"/><path d="M38 14l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z M63 10l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill="#f0b400"/></svg>
-        </div>
-        <div class="text">
-          <h2>Pourtion</h2>
-          <p>Tilt, pour and cork: sort the bubbling potions until every vial holds a single colour.</p>
-        </div>
-      </a>
-
-      <a class="card" href="games/links/">
-        <div class="art">
-          <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="18" fill="#1b1a1f"/><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M22 22H78V50" stroke="#ff3b5c" stroke-width="16" opacity=".35"/><path d="M22 22H78V50" stroke="#ff3b5c" stroke-width="9"/><path d="M22 50V78H78" stroke="#2f80ff" stroke-width="16" opacity=".35"/><path d="M22 50V78H78" stroke="#2f80ff" stroke-width="9"/><path d="M50 50V36" stroke="#ffc21a" stroke-width="9"/></g><circle cx="22" cy="22" r="9" fill="#ff3b5c"/><circle cx="78" cy="50" r="9" fill="#ff3b5c"/><circle cx="22" cy="50" r="9" fill="#2f80ff"/><circle cx="78" cy="78" r="9" fill="#2f80ff"/><circle cx="50" cy="50" r="8" fill="#ffc21a"/><circle cx="50" cy="36" r="8" fill="#ffc21a"/></svg>
-        </div>
-        <div class="text">
-          <h2>Glowline</h2>
-          <p>Join every pair of dots with glowing lines. No crossings, and every cell must be filled.</p>
-        </div>
-      </a>
-
-      <a class="card" href="games/crowns/">
+    <section class="group" aria-labelledby="g-puzzles">
+      <h2 class="group-title" id="g-puzzles">Puzzles</h2>
+      <div class="grid">
+      <a class="card" href="games/crowns/" data-game="crowns">
         <div class="art">
           <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="4" y="4" width="92" height="92" rx="12" fill="#2f2a24"/><rect x="6.5" y="6.5" width="21" height="21" rx="3" fill="#f7a8a0"/><rect x="28.5" y="6.5" width="21" height="21" rx="3" fill="#f7a8a0"/><rect x="50.5" y="6.5" width="21" height="21" rx="3" fill="#a2c6f4"/><rect x="72.5" y="6.5" width="21" height="21" rx="3" fill="#a2c6f4"/><rect x="6.5" y="28.5" width="21" height="21" rx="3" fill="#f7a8a0"/><rect x="28.5" y="28.5" width="21" height="21" rx="3" fill="#f7a8a0"/><rect x="50.5" y="28.5" width="21" height="21" rx="3" fill="#a2c6f4"/><rect x="72.5" y="28.5" width="21" height="21" rx="3" fill="#a2c6f4"/><rect x="6.5" y="50.5" width="21" height="21" rx="3" fill="#b4dc95"/><rect x="28.5" y="50.5" width="21" height="21" rx="3" fill="#b4dc95"/><rect x="50.5" y="50.5" width="21" height="21" rx="3" fill="#f4e38d"/><rect x="72.5" y="50.5" width="21" height="21" rx="3" fill="#a2c6f4"/><rect x="6.5" y="72.5" width="21" height="21" rx="3" fill="#b4dc95"/><rect x="28.5" y="72.5" width="21" height="21" rx="3" fill="#f4e38d"/><rect x="50.5" y="72.5" width="21" height="21" rx="3" fill="#f4e38d"/><rect x="72.5" y="72.5" width="21" height="21" rx="3" fill="#f4e38d"/><path transform="translate(39.0 18.0)" d="M-7 6 L-8.5 -5 L-3.5 0 L0 -8 L3.5 0 L8.5 -5 L7 6 Z" fill="#f6b92b" stroke="#8a5800" stroke-width="1.8" stroke-linejoin="round"/><path transform="translate(83.0 40.0)" d="M-7 6 L-8.5 -5 L-3.5 0 L0 -8 L3.5 0 L8.5 -5 L7 6 Z" fill="#f6b92b" stroke="#8a5800" stroke-width="1.8" stroke-linejoin="round"/><path transform="translate(17.0 62.0)" d="M-7 6 L-8.5 -5 L-3.5 0 L0 -8 L3.5 0 L8.5 -5 L7 6 Z" fill="#f6b92b" stroke="#8a5800" stroke-width="1.8" stroke-linejoin="round"/><path transform="translate(61.0 84.0)" d="M-7 6 L-8.5 -5 L-3.5 0 L0 -8 L3.5 0 L8.5 -5 L7 6 Z" fill="#f6b92b" stroke="#8a5800" stroke-width="1.8" stroke-linejoin="round"/></svg>
         </div>
         <div class="text">
-          <h2>Crowns</h2>
+          <h3>Crowns</h3>
           <p>One crown in every row, column and colour region, none touching. A new puzzle every day.</p>
+          <p class="meta" aria-live="polite"></p>
         </div>
       </a>
-
-      <a class="card" href="games/sudoku/">
+      <a class="card" href="games/sudoku/" data-game="sudoku">
         <div class="art">
           <svg viewBox="0 0 90 90" aria-hidden="true">
             <rect width="90" height="90" rx="4" fill="var(--surface)" stroke="var(--text-strong)" stroke-width="3"/>
@@ -163,12 +185,60 @@
           </svg>
         </div>
         <div class="text">
-          <h2>Sudoku</h2>
+          <h3>Sudoku</h3>
           <p>Fill the grid so every row, column and box holds each number once. Three sizes.</p>
+          <p class="meta" aria-live="polite"></p>
         </div>
       </a>
-
-      <a class="card" href="games/flood-it/">
+      <a class="card" href="games/nonogram/" data-game="nonogram">
+        <div class="art">
+          <svg viewBox="10 18 88 80" aria-hidden="true">
+            <rect x="34" y="34" width="60" height="60" fill="var(--surface)"/>
+            <g fill="#c62f2f"><rect x="46" y="34" width="12" height="12"/><rect x="70" y="34" width="12" height="12"/><rect x="34" y="46" width="12" height="12"/><rect x="46" y="46" width="12" height="12"/><rect x="58" y="46" width="12" height="12"/><rect x="70" y="46" width="12" height="12"/><rect x="82" y="46" width="12" height="12"/><rect x="34" y="58" width="12" height="12"/><rect x="46" y="58" width="12" height="12"/><rect x="58" y="58" width="12" height="12"/><rect x="70" y="58" width="12" height="12"/><rect x="82" y="58" width="12" height="12"/><rect x="46" y="70" width="12" height="12"/><rect x="58" y="70" width="12" height="12"/><rect x="70" y="70" width="12" height="12"/><rect x="58" y="82" width="12" height="12"/></g>
+            <path d="M46 34v60M34 46h60M58 34v60M34 58h60M70 34v60M34 70h60M82 34v60M34 82h60" stroke="var(--line)" stroke-width="0.8"/>
+            <rect x="34" y="34" width="60" height="60" fill="none" stroke="var(--text-strong)" stroke-width="2"/>
+            <g font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="var(--text-muted)" text-anchor="middle">
+              <text x="40" y="28">2</text><text x="52" y="28">4</text><text x="64" y="28">4</text><text x="76" y="28">4</text><text x="88" y="28">2</text>
+              <text x="22" y="43">1 1</text><text x="22" y="55">5</text><text x="22" y="67">5</text><text x="22" y="79">3</text><text x="22" y="91">1</text>
+            </g>
+          </svg>
+        </div>
+        <div class="text">
+          <h3>Nonogram</h3>
+          <p>Fill the cells the numbers ask for, and a hidden picture appears.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      <a class="card" href="games/links/" data-game="links">
+        <div class="art">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="18" fill="#1b1a1f"/><g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M22 22H78V50" stroke="#ff3b5c" stroke-width="16" opacity=".35"/><path d="M22 22H78V50" stroke="#ff3b5c" stroke-width="9"/><path d="M22 50V78H78" stroke="#2f80ff" stroke-width="16" opacity=".35"/><path d="M22 50V78H78" stroke="#2f80ff" stroke-width="9"/><path d="M50 50V36" stroke="#ffc21a" stroke-width="9"/></g><circle cx="22" cy="22" r="9" fill="#ff3b5c"/><circle cx="78" cy="50" r="9" fill="#ff3b5c"/><circle cx="22" cy="50" r="9" fill="#2f80ff"/><circle cx="78" cy="78" r="9" fill="#2f80ff"/><circle cx="50" cy="50" r="8" fill="#ffc21a"/><circle cx="50" cy="36" r="8" fill="#ffc21a"/></svg>
+        </div>
+        <div class="text">
+          <h3>Glowline</h3>
+          <p>Join every pair of dots with glowing lines. No crossings, and every cell must be filled.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      <a class="card" href="games/pipes/" data-game="pipes">
+        <div class="art">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <rect width="100" height="100" rx="8" fill="var(--board)"/>
+            <g fill="none" stroke-linecap="round" stroke-width="9">
+              <path d="M17 50H50V17M50 50h33M50 50v33H17" stroke="#2f8fd8"/>
+              <path d="M83 50V17" stroke="var(--empty)"/>
+            </g>
+            <circle cx="50" cy="50" r="11" fill="#1f6fb0" stroke="#fff" stroke-width="3"/>
+            <circle cx="17" cy="50" r="6" fill="#2f8fd8"/><circle cx="17" cy="83" r="6" fill="#2f8fd8"/>
+            <circle cx="83" cy="17" r="6" fill="var(--empty)"/>
+          </svg>
+        </div>
+        <div class="text">
+          <h3>Pipes</h3>
+          <p>Turn the tiles until water reaches every pipe from the source.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      <a class="card" href="games/flood-it/" data-game="flood-it">
         <div class="art">
           <svg viewBox="0 0 100 100" aria-hidden="true">
             <rect width="100" height="100" rx="8" fill="#3d3a35"/>
@@ -182,12 +252,12 @@
           </svg>
         </div>
         <div class="text">
-          <h2>Flood-It</h2>
+          <h3>Flood-It</h3>
           <p>Flood the board from the corner, one colour at a time, before you run out of moves.</p>
+          <p class="meta" aria-live="polite"></p>
         </div>
       </a>
-
-      <a class="card" href="games/minesweeper/">
+      <a class="card" href="games/minesweeper/" data-game="minesweeper">
         <div class="art">
           <svg viewBox="0 0 100 100" aria-hidden="true">
             <rect width="100" height="100" rx="8" fill="#bbada0"/>
@@ -210,22 +280,146 @@
           </svg>
         </div>
         <div class="text">
-          <h2>Minesweeper</h2>
+          <h3>Minesweeper</h3>
           <p>Clear the field using the numbers as clues. Flag every mine.</p>
+          <p class="meta" aria-live="polite"></p>
         </div>
       </a>
+      <a class="card" href="games/sokoban/" data-game="sokoban">
+        <div class="art">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <rect width="100" height="100" rx="8" fill="#8f7a66"/>
+            <rect x="12" y="12" width="76" height="76" rx="3" fill="var(--surface)"/>
+            <circle cx="75" cy="65" r="8" fill="none" stroke="#d9603b" stroke-width="2.4"/>
+            <circle cx="75" cy="65" r="3.4" fill="#d9603b"/>
+            <g transform="translate(40 52)">
+              <rect width="24" height="24" rx="3" fill="#c88a45" stroke="#6e4319" stroke-width="2"/>
+              <path d="M0 8h24M0 16h24" stroke="#6e4319" stroke-width="1" opacity="0.6"/>
+            </g>
+            <g transform="translate(9 40) scale(0.9)">
+              <ellipse cx="20" cy="37.2" rx="10" ry="2" fill="rgb(0 0 0 / 0.18)"/>
+              <path d="M16.8 28L16.2 34.5M23.2 28l.6 6.5" stroke="#23417f" stroke-width="4.6" stroke-linecap="round"/>
+              <ellipse cx="16.9" cy="35.4" rx="2.9" ry="1.7" fill="#3a2a20"/><ellipse cx="24.5" cy="35.4" rx="2.9" ry="1.7" fill="#3a2a20"/>
+              <path d="M12 23Q12 19 16 19H24Q28 19 28 23V26H12z" fill="#f08c2e" stroke="#9a4d12" stroke-width="0.9"/>
+              <path d="M13.5 22H26.5V30Q26.5 31.5 25 31.5H15Q13.5 31.5 13.5 30z" fill="#2f6fdb" stroke="#173b75"/>
+              <path d="M26.8 21l4.4 4.6" stroke="#f08c2e" stroke-width="3.6" stroke-linecap="round"/>
+              <circle cx="31.6" cy="26" r="2.1" fill="#f5c9a0" stroke="#8a5a2b" stroke-width="0.8"/>
+              <circle cx="20" cy="12.6" r="7.6" fill="#f5c9a0" stroke="#8a5a2b"/>
+              <ellipse cx="18.4" cy="12.6" rx="1.05" ry="1.45" fill="#1f1f24"/><ellipse cx="23.4" cy="12.6" rx="1.05" ry="1.45" fill="#1f1f24"/>
+              <path d="M19.6 16Q21.2 17.3 22.8 16" fill="none" stroke="#6b3a1c" stroke-width="0.9" stroke-linecap="round"/>
+              <path d="M12 9.6Q12.2 2.6 20 2.6Q27.8 2.6 28 9.6z" fill="#f6c431" stroke="#a87a0c"/>
+              <rect x="10.8" y="8.6" width="20.4" height="2.6" rx="1.3" fill="#f6c431" stroke="#a87a0c"/>
+            </g>
+          </svg>
+        </div>
+        <div class="text">
+          <h3>Sokoban</h3>
+          <p>Push every crate onto a target. 40 levels from easy to hard.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      <a class="card" href="games/pour/" data-game="pour">
+        <div class="art">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="6" y="84" width="88" height="6" rx="3" fill="#a89a8a"/><g stroke="#8f8578" stroke-width="2.5"><path d="M14 40v34a8 8 0 0 0 16 0V40" fill="#fff8"/><path d="M42 30v44a8 8 0 0 0 16 0V30" fill="#fff8"/><path d="M70 40v34a8 8 0 0 0 16 0V40" fill="#fff8"/></g><path d="M15.3 58h13.4v16a6.7 6.7 0 0 1-13.4 0z" fill="#e69f00"/><rect x="15.3" y="46" width="13.4" height="12" fill="#56b4e9"/><path d="M43.3 42h13.4v32a6.7 6.7 0 0 1-13.4 0z" fill="#cc79a7"/><rect x="44" y="21" width="12" height="11" rx="2.5" fill="#c08a55"/><path d="M71.3 62h13.4v12a6.7 6.7 0 0 1-13.4 0z" fill="#009e73"/><rect x="71.3" y="50" width="13.4" height="12" fill="#0072b2"/><circle cx="22" cy="68" r="2.5" fill="#5a3d00"/><path d="M50 52l3.5 6h-7z M50 64l3.5 6h-7z" fill="#fff"/><rect x="75.5" y="65" width="5" height="5" fill="#fff"/><path d="M38 14l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z M63 10l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill="#f0b400"/></svg>
+        </div>
+        <div class="text">
+          <h3>Pourtion</h3>
+          <p>Tilt, pour and cork: sort the bubbling potions until every vial holds a single colour.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      </div>
+    </section>
 
-      <a class="card" href="games/hearts/">
+    <section class="group" aria-labelledby="g-arcade">
+      <h2 class="group-title" id="g-arcade">Arcade</h2>
+      <div class="grid">
+      <a class="card" href="games/2048/" data-game="2048">
+        <div class="art">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <rect width="100" height="100" rx="8" fill="#bbada0"/>
+            <rect x="6" y="6" width="41" height="41" rx="5" fill="#eee4da"/>
+            <rect x="53" y="6" width="41" height="41" rx="5" fill="#f2b179"/>
+            <rect x="6" y="53" width="41" height="41" rx="5" fill="#f67c5f"/>
+            <rect x="53" y="53" width="41" height="41" rx="5" fill="#edc22e"/>
+            <g font-family="system-ui, sans-serif" font-weight="800" text-anchor="middle">
+              <text x="26.5" y="35" font-size="22" fill="#776e65">2</text>
+              <text x="73.5" y="35" font-size="22" fill="#fff">8</text>
+              <text x="26.5" y="82" font-size="20" fill="#fff">64</text>
+              <text x="73.5" y="80" font-size="13" fill="#fff">2048</text>
+            </g>
+          </svg>
+        </div>
+        <div class="text">
+          <h3>2048</h3>
+          <p>Slide the tiles and merge equal numbers until you reach 2048.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      <a class="card" href="games/merge-drop/" data-game="merge-drop">
+        <div class="art">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="8" y="6" width="84" height="88" rx="16" fill="#1f1b3a"/><line x1="12" y1="28" x2="88" y2="28" stroke="#8f86b8" stroke-width="2" stroke-dasharray="4 4"/><circle cx="63" cy="70" r="22" fill="#ffd84a"/><circle cx="29" cy="76" r="15" fill="#f39a62"/><circle cx="33" cy="50" r="11" fill="#5fd6e8"/><circle cx="52" cy="17" r="7" fill="#ff8fb1"/><circle cx="57" cy="67" r="2.6" fill="#2b2140"/><circle cx="69" cy="67" r="2.6" fill="#2b2140"/><path d="M58 75 q5 4 10 0" stroke="#2b2140" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="25" cy="74" r="1.8" fill="#2b2140"/><circle cx="33" cy="74" r="1.8" fill="#2b2140"/><circle cx="30" cy="48" r="1.4" fill="#2b2140"/><circle cx="36" cy="48" r="1.4" fill="#2b2140"/><circle cx="20" cy="18" r="1.2" fill="#ffffff"/><circle cx="78" cy="40" r="1" fill="#ffffff"/><circle cx="80" cy="14" r="1.4" fill="#ffffff"/></svg>
+        </div>
+        <div class="text">
+          <h3>Plopnova</h3>
+          <p>Drop little planets into a jar. Two of a kind fuse into something bigger, all the way up to a supernova.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      <a class="card" href="games/blocks/" data-game="blocks">
+        <div class="art">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="4" y="4" width="92" height="92" rx="14" fill="#bbada0"/><g fill="#e4dcd2"><rect x="12" y="12" width="17" height="17" rx="4"/><rect x="33" y="12" width="17" height="17" rx="4"/><rect x="54" y="12" width="17" height="17" rx="4"/><rect x="75" y="33" width="17" height="17" rx="4"/><rect x="54" y="33" width="17" height="17" rx="4"/><rect x="12" y="75" width="17" height="17" rx="4"/><rect x="33" y="75" width="17" height="17" rx="4"/></g><rect x="75" y="12" width="17" height="17" rx="4" fill="#339af0"/><rect x="12" y="33" width="17" height="17" rx="4" fill="#ff6b6b"/><rect x="33" y="33" width="17" height="17" rx="4" fill="#ff6b6b"/><rect x="12" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="33" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="54" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="75" y="54" width="17" height="17" rx="4" fill="#fcc419"/><rect x="54" y="75" width="17" height="17" rx="4" fill="#845ef7"/><rect x="75" y="75" width="17" height="17" rx="4" fill="#20c997"/><g fill="#fff" opacity="0.55"><circle cx="18" cy="39" r="2.2"/><circle cx="39" cy="39" r="2.2"/><circle cx="18" cy="60" r="2.2"/><circle cx="39" cy="60" r="2.2"/><circle cx="60" cy="60" r="2.2"/><circle cx="81" cy="60" r="2.2"/><circle cx="81" cy="18" r="2.2"/><circle cx="60" cy="81" r="2.2"/><circle cx="81" cy="81" r="2.2"/></g></svg>
+        </div>
+        <div class="text">
+          <h3>Popgrid</h3>
+          <p>Drag blocks onto an 8×8 grid, pop full rows and columns, and chain clears into big combos.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      </div>
+    </section>
+
+    <section class="group" aria-labelledby="g-cards">
+      <h2 class="group-title" id="g-cards">Cards</h2>
+      <div class="grid">
+      <a class="card" href="games/klondike/" data-game="klondike">
         <div class="art">
           <svg viewBox="0 0 120 90" aria-hidden="true">
+            <rect width="120" height="90" rx="8" fill="#2e6b4f"/>
+            <g font-family="system-ui, sans-serif" font-weight="800" font-size="10">
+              <rect x="8" y="7" width="26" height="34" rx="3" fill="#34649c" stroke="#1d3b63"/>
+              <rect x="56" y="7" width="26" height="34" rx="3" fill="#fff" stroke="#c9c1b3"/>
+              <text x="60" y="19" fill="#c62f2f">A♥</text>
+              <rect x="86" y="7" width="26" height="34" rx="3" fill="#fff" stroke="#c9c1b3"/>
+              <text x="90" y="19" fill="#1d1d1d">2♠</text>
+              <rect x="20" y="47" width="26" height="36" rx="3" fill="#fff" stroke="#c9c1b3"/>
+              <text x="24" y="58" fill="#1d1d1d">K♣</text>
+              <rect x="20" y="60" width="26" height="24" rx="3" fill="#fff" stroke="#c9c1b3"/>
+              <text x="24" y="71" fill="#c62f2f">Q♦</text>
+              <rect x="56" y="47" width="26" height="36" rx="3" fill="#34649c" stroke="#1d3b63"/>
+              <rect x="56" y="56" width="26" height="28" rx="3" fill="#fff" stroke="#c9c1b3"/>
+              <text x="60" y="67" fill="#c62f2f">7♥</text>
+            </g>
+          </svg>
+        </div>
+        <div class="text">
+          <h3>Klondike</h3>
+          <p>Classic solitaire: build the four suits from ace to king. Draw one or three.</p>
+          <p class="meta" aria-live="polite"></p>
+        </div>
+      </a>
+      <a class="card" href="games/hearts/" data-game="hearts">
+        <div class="art">
+          <svg viewBox="0 0 120 90" aria-hidden="true">
+            <rect width="120" height="90" rx="8" fill="#2e6b4f"/>
             <g font-family="system-ui, sans-serif" font-weight="800">
               <g transform="translate(22 14) rotate(-14)">
-                <rect width="44" height="62" rx="5" fill="#fff" stroke="#bbada0"/>
+                <rect width="44" height="62" rx="5" fill="#fff" stroke="#c9c1b3"/>
                 <text x="6" y="16" font-size="13" fill="#2b2b2b">Q</text><text x="6" y="28" font-size="11" fill="#2b2b2b">♠</text>
                 <text x="22" y="46" font-size="22" text-anchor="middle" fill="#2b2b2b">♠</text>
               </g>
               <g transform="translate(52 10) rotate(10)">
-                <rect width="44" height="62" rx="5" fill="#fff" stroke="#bbada0"/>
+                <rect width="44" height="62" rx="5" fill="#fff" stroke="#c9c1b3"/>
                 <text x="6" y="16" font-size="13" fill="#c0392b">A</text><text x="6" y="28" font-size="11" fill="#c0392b">♥</text>
                 <text x="22" y="46" font-size="22" text-anchor="middle" fill="#c0392b">♥</text>
               </g>
@@ -233,96 +427,80 @@
           </svg>
         </div>
         <div class="text">
-          <h2>Hearts</h2>
+          <h3>Hearts</h3>
           <p>The card game against three computer players. Avoid hearts and the Queen of Spades.</p>
+          <p class="meta" aria-live="polite"></p>
         </div>
       </a>
+      </div>
+    </section>
 
-      <a class="card" href="games/sokoban/">
-        <div class="art">
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <rect width="100" height="100" rx="8" fill="#8f7a66"/>
-            <rect x="12" y="12" width="76" height="76" rx="3" fill="var(--surface)"/>
-            <circle cx="75" cy="65" r="7" fill="none" stroke="#8f7a66" stroke-width="2.5" stroke-dasharray="4 3"/>
-            <g transform="translate(36 52)">
-              <rect width="26" height="26" rx="3" fill="#c88a45" stroke="#6e4319" stroke-width="2"/>
-              <path d="M0 8.5h26M0 17h26" stroke="#6e4319" stroke-width="1" opacity="0.6"/>
-            </g>
-            <g transform="translate(13 46) scale(0.62)" stroke-linecap="round">
-              <path d="M20 27L15 37M20 27l5 10" stroke="#2b2b33" stroke-width="4.2"/>
-              <path d="M13.5 19Q20 15.5 26.5 19V30Q20 33 13.5 30z" fill="#2f6fdb"/>
-              <path d="M26 20l7 4" stroke="#2f6fdb" stroke-width="4.2"/>
-              <circle cx="20" cy="11" r="6.5" fill="#f2c29b"/>
-              <path d="M13.5 10.5Q14 3.5 20 4.5Q26.5 4 26.5 10.5Q23 6.5 13.5 10.5z" fill="#4a2c17"/>
-            </g>
-          </svg>
-        </div>
-        <div class="text">
-          <h2>Sokoban</h2>
-          <p>Push every crate onto a target. 40 levels from easy to hard.</p>
-        </div>
-      </a>
-      <a class="card" href="games/klondike/">
-        <div class="art">
-          <svg viewBox="0 0 120 90" aria-hidden="true">
-            <rect width="120" height="90" rx="8" fill="#2e6b4f"/>
-            <g font-family="system-ui, sans-serif" font-weight="800">
-              <rect x="10" y="10" width="28" height="38" rx="3" fill="#34649c" stroke="#1d3b63"/>
-              <rect x="46" y="10" width="28" height="38" rx="3" fill="#fff" stroke="#c9c1b3"/>
-              <text x="51" y="23" font-size="10" fill="#c62f2f">A♥</text>
-              <rect x="82" y="10" width="28" height="38" rx="3" fill="#fff" stroke="#c9c1b3"/>
-              <text x="87" y="23" font-size="10" fill="#1d1d1d">A♠</text>
-              <rect x="46" y="38" width="28" height="38" rx="3" fill="#fff" stroke="#c9c1b3"/>
-              <text x="51" y="49" font-size="10" fill="#1d1d1d">K♣</text>
-              <rect x="46" y="54" width="28" height="30" rx="3" fill="#fff" stroke="#c9c1b3"/>
-              <text x="51" y="67" font-size="10" fill="#c62f2f">Q♦</text>
-            </g>
-          </svg>
-        </div>
-        <div class="text">
-          <h2>Klondike</h2>
-          <p>Classic solitaire: build the four suits from ace to king. Draw one or three.</p>
-        </div>
-      </a>
-
-      <a class="card" href="games/nonogram/">
-        <div class="art">
-          <svg viewBox="10 18 88 80" aria-hidden="true">
-            <rect x="34" y="34" width="60" height="60" fill="var(--surface)"/>
-            <g fill="#c62f2f"><rect x="46" y="34" width="12" height="12"/><rect x="70" y="34" width="12" height="12"/><rect x="34" y="46" width="12" height="12"/><rect x="46" y="46" width="12" height="12"/><rect x="58" y="46" width="12" height="12"/><rect x="70" y="46" width="12" height="12"/><rect x="82" y="46" width="12" height="12"/><rect x="34" y="58" width="12" height="12"/><rect x="46" y="58" width="12" height="12"/><rect x="58" y="58" width="12" height="12"/><rect x="70" y="58" width="12" height="12"/><rect x="82" y="58" width="12" height="12"/><rect x="46" y="70" width="12" height="12"/><rect x="58" y="70" width="12" height="12"/><rect x="70" y="70" width="12" height="12"/><rect x="58" y="82" width="12" height="12"/></g>
-            <path d="M46 34v60M34 46h60M58 34v60M34 58h60M70 34v60M34 70h60M82 34v60M34 82h60" stroke="var(--line)" stroke-width="0.8"/>
-            <rect x="34" y="34" width="60" height="60" fill="none" stroke="var(--text-strong)" stroke-width="2"/>
-            <g font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="var(--text-muted)" text-anchor="middle">
-              <text x="40" y="28">2</text><text x="52" y="28">4</text><text x="64" y="28">4</text><text x="76" y="28">4</text><text x="88" y="28">2</text>
-              <text x="22" y="43">1 1</text><text x="22" y="55">5</text><text x="22" y="67">5</text><text x="22" y="79">3</text><text x="22" y="91">1</text>
-            </g>
-          </svg>
-        </div>
-        <div class="text">
-          <h2>Nonogram</h2>
-          <p>Fill the cells the numbers ask for, and a hidden picture appears.</p>
-        </div>
-      </a>
-
-      <a class="card" href="games/pipes/">
-        <div class="art">
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <rect width="100" height="100" rx="8" fill="var(--board)"/>
-            <g fill="none" stroke-linecap="round" stroke-width="9">
-              <path d="M17 50H50V17M50 50h33M50 50v33H17" stroke="#2f8fd8"/>
-              <path d="M83 50V17" stroke="var(--empty)"/>
-            </g>
-            <circle cx="50" cy="50" r="11" fill="#1f6fb0" stroke="#fff" stroke-width="3"/>
-            <circle cx="17" cy="50" r="6" fill="#2f8fd8"/><circle cx="17" cy="83" r="6" fill="#2f8fd8"/>
-            <circle cx="83" cy="17" r="6" fill="var(--empty)"/>
-          </svg>
-        </div>
-        <div class="text">
-          <h2>Pipes</h2>
-          <p>Turn the tiles until water reaches every pipe from the source.</p>
-        </div>
-      </a>
-    </div>
   </main>
+
+  <script>
+  (function () {
+    'use strict';
+    // Every game keeps its stats in localStorage as gamebox:<id>:stats (see games/shared/gamebox.js).
+    const GAMES = [
+      ['crowns', 'Crowns'],
+      ['sudoku', 'Sudoku'],
+      ['nonogram', 'Nonogram'],
+      ['links', 'Glowline'],
+      ['pipes', 'Pipes'],
+      ['flood-it', 'Flood-It'],
+      ['minesweeper', 'Minesweeper'],
+      ['sokoban', 'Sokoban'],
+      ['pour', 'Pourtion'],
+      ['2048', '2048'],
+      ['merge-drop', 'Plopnova'],
+      ['blocks', 'Popgrid'],
+      ['klondike', 'Klondike'],
+      ['hearts', 'Hearts'],
+    ];
+
+    function render() {
+      const today = Gamebox.today();
+      let done = 0;
+      const list = document.getElementById('today-list');
+      list.innerHTML = '';
+      for (const [id, name] of GAMES) {
+        const stats = Gamebox.store(id).get('stats', null);
+        const result = Gamebox.dailyResult(stats, today);
+        const streak = Gamebox.currentDailyStreak(stats, today);
+        const played = stats ? Object.values(stats.modes || {}).reduce((n, m) => n + (m.played || 0), 0) : 0;
+        if (result) done++;
+
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.className = 'chip' + (result ? ' done' : '');
+        a.href = `games/${id}/?mode=daily`;
+        a.textContent = name;
+        a.title = result ? `${name}: today’s daily is done` : `Play today’s ${name} daily`;
+        li.appendChild(a);
+        list.appendChild(li);
+
+        const meta = document.querySelector(`[data-game="${id}"] .meta`);
+        meta.innerHTML = '';
+        const tag = (text, cls) => {
+          const s = document.createElement('span');
+          s.textContent = text;
+          if (cls) s.className = cls;
+          meta.appendChild(s);
+        };
+        if (result) tag('Daily ✓', 'done');
+        if (streak > 1) tag(`🔥 ${streak}`);
+        if (played) tag(`${played} played`);
+      }
+      document.getElementById('day-number').textContent = `#${Gamebox.dayNumber(today)}`;
+      document.getElementById('today-count').textContent = `${done} / ${GAMES.length}`;
+      document.getElementById('today-bar').style.width = `${(100 * done) / GAMES.length}%`;
+    }
+
+    render();
+    // Coming back from a game (bfcache) or to the tab: show fresh progress.
+    window.addEventListener('pageshow', render);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  })();
+  </script>
 </body>
 </html>
