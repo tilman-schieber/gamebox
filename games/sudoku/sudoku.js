@@ -17,9 +17,15 @@
     9: { easy: 40, medium: 32, hard: 26 },
   };
 
+  // Daily difficulty by weekday, Sunday first: easy early in the week, hard at the weekend.
+  const DAILY_DIFFICULTY = ['hard', 'easy', 'easy', 'medium', 'medium', 'medium', 'hard'];
+
+  const UNITS = {}; // units(n) cache
+
   const Sudoku = {
     BOX,
     CLUES,
+    DAILY_DIFFICULTY,
 
     empty(n) {
       return Array.from({ length: n }, () => Array(n).fill(0));
@@ -103,26 +109,241 @@
       return grid;
     },
 
-    /** A puzzle of size n with roughly the clues for `difficulty`, and a unique solution. */
-    makePuzzle(n, difficulty, rng = Math.random) {
-      const solution = Sudoku.generate(n, rng);
-      const puzzle = Sudoku.clone(solution);
-      const target = CLUES[n][difficulty];
-      const cells = [];
-      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) cells.push([r, c]);
-
-      let clues = n * n;
-      for (const [r, c] of Sudoku.shuffle(cells, rng)) {
-        if (clues <= target) break;
-        const v = puzzle[r][c];
-        puzzle[r][c] = 0;
-        if (Sudoku.countSolutions(Sudoku.clone(puzzle), 2) === 1) {
-          clues--;
-        } else {
-          puzzle[r][c] = v;
+    /**
+     * Unit lists for size n, cached: rows, columns and boxes as arrays of cell
+     * indexes (r * n + c), plus each cell's peers and the units it belongs to.
+     */
+    units(n) {
+      if (UNITS[n]) return UNITS[n];
+      const [br, bc] = BOX[n];
+      const rows = [], cols = [], boxes = [];
+      for (let i = 0; i < n; i++) {
+        rows.push(Array.from({ length: n }, (_, j) => i * n + j));
+        cols.push(Array.from({ length: n }, (_, j) => j * n + i));
+      }
+      for (let r0 = 0; r0 < n; r0 += br) {
+        for (let c0 = 0; c0 < n; c0 += bc) {
+          const box = [];
+          for (let i = 0; i < br; i++) for (let j = 0; j < bc; j++) box.push((r0 + i) * n + c0 + j);
+          boxes.push(box);
         }
       }
-      return { puzzle, solution, clues };
+      const peers = Array.from({ length: n * n }, (_, a) => {
+        const out = [];
+        for (let b = 0; b < n * n; b++) {
+          if (a !== b && Sudoku.isPeer(n, Math.floor(a / n), a % n, Math.floor(b / n), b % n)) out.push(b);
+        }
+        return out;
+      });
+      UNITS[n] = { rows, cols, boxes, all: [...rows, ...cols, ...boxes], peers };
+      return UNITS[n];
+    },
+
+    /**
+     * Solve the way a person would, without guessing. Techniques by level:
+     * 1 = naked and hidden singles, 2 = also naked pairs and pointing /
+     * box-line reduction. Returns { solved, level, grid } where level is the
+     * hardest technique that was needed (0 if nothing was left to do).
+     * A puzzle this solves has exactly one solution.
+     */
+    logicSolve(puzzle, maxLevel = 2) {
+      const n = puzzle.length;
+      const { all, boxes, rows, cols, peers } = Sudoku.units(n);
+      const g = puzzle.flat();
+      const full = (1 << (n + 1)) - 2; // bits 1..n
+      const cand = g.map(() => full);
+      const bits = (m) => { let k = 0; while (m) { m &= m - 1; k++; } return k; };
+      const valueOf = (m) => 31 - Math.clz32(m);
+      let ok = true;
+      const place = (i, v) => {
+        g[i] = v;
+        cand[i] = 0;
+        for (const p of peers[i]) cand[p] &= ~(1 << v);
+      };
+      for (let i = 0; i < g.length; i++) {
+        if (g[i]) { const v = g[i]; g[i] = 0; place(i, v); }
+      }
+      let level = 0;
+
+      const step = () => {
+        // Naked single: a cell with one candidate left.
+        for (let i = 0; i < g.length; i++) {
+          if (g[i]) continue;
+          if (!cand[i]) { ok = false; return 0; }
+          if (bits(cand[i]) === 1) { place(i, valueOf(cand[i])); return 1; }
+        }
+        // Hidden single: a number with one place left in a unit.
+        for (const unit of all) {
+          for (let v = 1; v <= n; v++) {
+            let spot = -1, count = 0, present = false;
+            for (const i of unit) {
+              if (g[i] === v) { present = true; break; }
+              if (cand[i] & (1 << v)) { spot = i; count++; }
+            }
+            if (present) continue;
+            if (count === 0) { ok = false; return 0; }
+            if (count === 1) { place(spot, v); return 1; }
+          }
+        }
+        if (maxLevel < 2) return 0;
+        let changed = false;
+        // Naked pair: two cells in a unit with the same two candidates.
+        for (const unit of all) {
+          for (let a = 0; a < unit.length; a++) {
+            const m = cand[unit[a]];
+            if (g[unit[a]] || bits(m) !== 2) continue;
+            for (let b = a + 1; b < unit.length; b++) {
+              if (cand[unit[b]] !== m || g[unit[b]]) continue;
+              for (const i of unit) {
+                if (i !== unit[a] && i !== unit[b] && (cand[i] & m)) { cand[i] &= ~m; changed = true; }
+              }
+            }
+          }
+        }
+        // Pointing / box-line: if a number's spots in one unit all lie in a
+        // second unit, it can't go anywhere else in that second unit.
+        const lines = [...rows, ...cols];
+        const pairsOf = [];
+        for (const box of boxes) for (const line of lines) pairsOf.push([box, line], [line, box]);
+        for (const [from, to] of pairsOf) {
+          const inTo = new Set(to);
+          if (!from.some((i) => inTo.has(i))) continue;
+          for (let v = 1; v <= n; v++) {
+            const bit = 1 << v;
+            const spots = from.filter((i) => !g[i] && (cand[i] & bit));
+            if (spots.length < 2 || !spots.every((i) => inTo.has(i))) continue;
+            const inFrom = new Set(from);
+            for (const i of to) {
+              if (!inFrom.has(i) && !g[i] && (cand[i] & bit)) { cand[i] &= ~bit; changed = true; }
+            }
+          }
+        }
+        return changed ? 2 : 0;
+      };
+
+      for (;;) {
+        if (!g.includes(0)) break;
+        const used = step();
+        if (!ok || !used) break;
+        level = Math.max(level, used);
+      }
+      const grid = [];
+      for (let r = 0; r < n; r++) grid.push(g.slice(r * n, r * n + n));
+      return { solved: ok && !g.includes(0), level, grid };
+    },
+
+    /**
+     * Difficulty of a puzzle by the technique it needs: 1 singles only,
+     * 2 pairs or pointing, 3 more than that (or not uniquely solvable by logic).
+     */
+    grade(puzzle) {
+      if (Sudoku.logicSolve(puzzle, 1).solved) return 1;
+      return Sudoku.logicSolve(puzzle, 2).solved ? 2 : 3;
+    },
+
+    /**
+     * A puzzle of size n for `difficulty`, with a unique solution:
+     * easy and medium are solvable with singles alone (medium with fewer
+     * clues), hard needs naked pairs or pointing. Cells are removed one by one
+     * as long as the logic solver at the allowed level still finishes the
+     * puzzle, which also guarantees uniqueness.
+     */
+    makePuzzle(n, difficulty, rng = Math.random) {
+      const target = CLUES[n][difficulty];
+      const maxLevel = difficulty === 'hard' ? 2 : 1;
+      // Only 9×9 insists on pairs for hard: small boards rarely need them,
+      // so there hard just means fewer clues with pairs allowed.
+      const needPairs = maxLevel === 2 && n === 9;
+      let last = null;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const solution = Sudoku.generate(n, rng);
+        const puzzle = Sudoku.clone(solution);
+        const cells = [];
+        for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) cells.push([r, c]);
+        let clues = n * n;
+        let level = 1;
+        for (const [r, c] of Sudoku.shuffle(cells, rng)) {
+          // Stop at the target; a 9×9 hard puzzle keeps going until it needs pairs.
+          if (clues <= target && (!needPairs || level === 2)) break;
+          const v = puzzle[r][c];
+          puzzle[r][c] = 0;
+          if (Sudoku.logicSolve(puzzle, maxLevel).solved) {
+            clues--;
+            if (needPairs && clues <= target) level = Sudoku.grade(puzzle);
+          } else {
+            puzzle[r][c] = v;
+          }
+        }
+        last = { puzzle, solution, clues, level: Sudoku.grade(puzzle) };
+        if (!needPairs || last.level === 2) return last;
+      }
+      return last;
+    },
+
+    /** Today's 9×9 daily: difficulty by weekday (0 = Sunday), puzzle from `rng`. */
+    dailyDifficulty(weekday) {
+      return DAILY_DIFFICULTY[weekday];
+    },
+
+    daily(rng, weekday) {
+      return { ...Sudoku.makePuzzle(9, DAILY_DIFFICULTY[weekday], rng), difficulty: DAILY_DIFFICULTY[weekday] };
+    },
+
+    /** Cells [r, c] whose entered value differs from the solution. */
+    mistakes(grid, solution) {
+      const out = [];
+      grid.forEach((row, r) => row.forEach((v, c) => { if (v && v !== solution[r][c]) out.push([r, c]); }));
+      return out;
+    },
+
+    /** Notes holding every candidate of every empty cell. */
+    autoNotes(grid) {
+      return grid.map((row, r) => row.map((v, c) => (v ? [] : Sudoku.candidates(grid, r, c))));
+    },
+
+    /**
+     * The next cell to reveal and why. Wrong entries come first; then a
+     * naked single, then a hidden single; failing those, the cell with the
+     * fewest candidates is simply revealed. Returns
+     * { r, c, v, kind: 'wrong'|'naked'|'hidden'|'reveal', unit } or null when solved.
+     */
+    hint(grid, solution) {
+      const n = grid.length;
+      const wrong = Sudoku.mistakes(grid, solution);
+      if (wrong.length) {
+        const [r, c] = wrong[0];
+        return { r, c, v: solution[r][c], kind: 'wrong' };
+      }
+      let fewest = null;
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (grid[r][c]) continue;
+          const cands = Sudoku.candidates(grid, r, c);
+          if (cands.length === 1) return { r, c, v: cands[0], kind: 'naked' };
+          if (!fewest || cands.length < fewest.len) fewest = { r, c, len: cands.length };
+        }
+      }
+      if (!fewest) return null;
+      const { rows, cols, boxes } = Sudoku.units(n);
+      const named = [['row', rows], ['column', cols], ['box', boxes]];
+      for (const [unit, list] of named) {
+        for (const cellsOf of list) {
+          for (let v = 1; v <= n; v++) {
+            const spots = [];
+            let present = false;
+            for (const i of cellsOf) {
+              const r = Math.floor(i / n), c = i % n;
+              if (grid[r][c] === v) { present = true; break; }
+              if (!grid[r][c] && Sudoku.candidates(grid, r, c).includes(v)) spots.push([r, c]);
+            }
+            if (!present && spots.length === 1) {
+              const [r, c] = spots[0];
+              return { r, c, v, kind: 'hidden', unit };
+            }
+          }
+        }
+      }
+      return { r: fewest.r, c: fewest.c, v: solution[fewest.r][fewest.c], kind: 'reveal' };
     },
 
     /** bad[r][c] is true when the value at (r, c) repeats in its row, column or box. */
@@ -197,12 +418,6 @@
       for (const v of grid.flat()) counts[v]++;
       return counts;
     },
-
-    /** Milliseconds as m:ss. */
-    formatTime(ms) {
-      const s = Math.floor(ms / 1000);
-      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    },
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -211,23 +426,73 @@
 
   if (typeof document === 'undefined') return;
 
+
   // ---------------------------------------------------------------- UI
+
+  const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+  const modeId = (size, diff) => `${size}-${diff}`;
+  const modeLabel = (id) => {
+    if (id === 'daily') return 'Daily';
+    const [size, diff] = id.split('-');
+    return `${size}×${size} ${diff}`;
+  };
+
+  const store = Gamebox.init({
+    id: 'sudoku',
+    title: 'Sudoku',
+    metric: { label: 'Best time', better: 'low', format: Gamebox.formatTime },
+    modes: modeLabel,
+    daily: true,
+  });
+
+  // Old best times (ms, one key per size and difficulty) become stats bests (s).
+  (function migrateBests() {
+    const stats = store.get('stats', null) || Gamebox.emptyStats();
+    let changed = false;
+    for (const size of [4, 6, 9]) {
+      for (const diff of Object.keys(DIFF_LABEL)) {
+        const key = `sudoku-best-${size}-${diff}`;
+        const ms = Number(Gamebox.readRaw(key));
+        Gamebox.removeRaw(key);
+        if (!(ms > 0)) continue;
+        const id = modeId(size, diff);
+        const m = Object.assign({ played: 0, won: 0, streak: 0, maxStreak: 0, best: null, total: 0, last: null }, stats.modes[id]);
+        const secs = Math.floor(ms / 1000);
+        if (m.best == null || secs < m.best) m.best = secs;
+        stats.modes[id] = m;
+        changed = true;
+      }
+    }
+    if (changed) store.set('stats', stats);
+  })();
 
   const els = {
     board: document.getElementById('board'),
+    result: document.getElementById('result'),
     size: document.getElementById('size'),
+    sizeLabel: document.getElementById('size-label'),
     difficulty: document.getElementById('difficulty'),
+    difficultyLabel: document.getElementById('difficulty-label'),
     newGame: document.getElementById('new-game'),
+    tabs: [...document.querySelectorAll('.tab[data-mode]')],
     pad: document.getElementById('pad'),
     status: document.getElementById('status'),
-    timer: document.getElementById('timer'),
+    name: document.getElementById('name'),
+    time: document.getElementById('time'),
     best: document.getElementById('best'),
+    bestStat: document.getElementById('best-stat'),
     notes: document.getElementById('notes'),
+    autoNotes: document.getElementById('auto-notes'),
+    check: document.getElementById('check'),
+    hint: document.getElementById('hint'),
     undo: document.getElementById('undo'),
   };
 
+  const HISTORY_KEEP = 200; // undo steps kept in saved games
+
+  let mode = 'daily';  // 'daily' or 'practice'
+  let game = null;     // { key, n, difficulty, puzzle, solution, assisted, solved }
   let n = 9;
-  let given = null;    // given[r][c] is true for clue cells
   let grid = null;     // current values, 0 = empty
   let notes = null;    // notes[r][c] is an array of pencil marks
   let history = [];    // earlier { grid, notes } states, for undo
@@ -235,67 +500,213 @@
   let cellEls = null;  // cellEls[r][c] is the DOM element for that cell
   let padEls = null;   // padEls[v - 1] is the pad button for v
   let notesMode = false;
-  let solved = false;
-  let startTime = 0;
-  let timerId = null;
+  let wrong = new Set(); // cells marked by Check, until the next change
+  let hideResult = () => {};
 
-  const bestKey = () => `sudoku-best-${n}-${els.difficulty.value}`;
+  const timer = Gamebox.timer((s) => { els.time.textContent = Gamebox.formatTime(s); });
+  const given = (r, c) => game.puzzle[r][c] !== 0;
+  const started = () => !!game && !game.solved && (history.length > 0 || timer.seconds() >= 1);
+  const setStatus = (text) => { els.status.textContent = text; };
 
-  function loadBest() {
-    try {
-      const v = Number(localStorage.getItem(bestKey()));
-      return v > 0 ? v : null;
-    } catch {
-      return null;
+  // ---------- saving
+
+  function save() {
+    if (!game) return;
+    store.set(mode, {
+      ...game,
+      grid,
+      notes,
+      history: history.slice(-HISTORY_KEEP),
+      elapsed: timer.seconds(),
+    });
+  }
+
+  function load(saved) {
+    const { grid: g, notes: no, history: h, elapsed, ...rest } = saved;
+    game = rest;
+    n = game.n;
+    grid = g;
+    notes = no;
+    history = h || [];
+    selected = null;
+    wrong = new Set();
+    hideResult();
+    timer.reset(elapsed || 0);
+    buildBoard();
+    buildPad();
+    renderHeader();
+    render();
+  }
+
+  // ---------- games
+
+  function fresh(p, extra) {
+    return {
+      ...extra,
+      n: p.puzzle.length,
+      puzzle: p.puzzle,
+      solution: p.solution,
+      assisted: false,
+      solved: false,
+      grid: Sudoku.clone(p.puzzle),
+      notes: Sudoku.emptyNotes(p.puzzle.length),
+      history: [],
+      elapsed: 0,
+    };
+  }
+
+  function newPractice() {
+    const size = Number(els.size.value);
+    const difficulty = els.difficulty.value;
+    store.set('settings', { size, difficulty });
+    load(fresh(Sudoku.makePuzzle(size, difficulty), { difficulty }));
+    setStatus('');
+    save();
+  }
+
+  function loadDaily() {
+    const key = Gamebox.today();
+    const saved = store.get('daily');
+    if (saved && saved.key === key) {
+      load(saved);
+      if (game.solved) showSolved();
+      else setStatus(history.length ? 'Welcome back. Your daily puzzle is as you left it.' : 'Today’s puzzle is the same for everyone. Good luck!');
+      return;
+    }
+    const p = Sudoku.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', key)), Gamebox.weekday(key));
+    load(fresh(p, { key, difficulty: p.difficulty }));
+    setStatus('Today’s puzzle is the same for everyone. Good luck!');
+    save();
+  }
+
+  function loadPractice() {
+    const saved = store.get('practice');
+    if (saved && !saved.solved && saved.n) {
+      els.size.value = String(saved.n);
+      els.difficulty.value = saved.difficulty;
+      load(saved);
+      setStatus(history.length ? 'Welcome back. Your game is as you left it.' : '');
+    } else {
+      newPractice();
     }
   }
 
-  function saveBest(ms) {
-    try {
-      localStorage.setItem(bestKey(), String(ms));
-    } catch {
-      // Storage unavailable (e.g. private mode): the best time just isn't kept.
+  function setMode(m) {
+    if (game && mode !== m) save();
+    mode = m;
+    store.set('mode', m);
+    els.tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.mode === m)));
+    els.sizeLabel.hidden = m === 'daily';
+    els.difficultyLabel.hidden = m === 'daily';
+    els.newGame.hidden = m === 'daily';
+    if (m === 'daily') loadDaily(); else loadPractice();
+  }
+
+  async function confirmDiscard() {
+    if (!started()) return true;
+    return Gamebox.confirm({ title: 'Start a new game?', message: 'Your current game will be lost.', ok: 'New game' });
+  }
+
+  async function requestNewGame() {
+    if (mode !== 'practice') return;
+    if (await confirmDiscard()) newPractice();
+  }
+
+  async function changeSettings() {
+    if (await confirmDiscard()) {
+      newPractice();
+    } else {
+      els.size.value = String(game.n);
+      els.difficulty.value = game.difficulty;
     }
   }
 
-  function showBest() {
-    const best = loadBest();
-    els.best.textContent = best ? `Best ${Sudoku.formatTime(best)}` : '';
-  }
+  // ---------- moves
 
-  function tick() {
-    els.timer.textContent = Sudoku.formatTime(Date.now() - startTime);
+  function begin() {
+    if (!timer.running && !game.solved) timer.start();
   }
 
   function commit(next) {
     history.push({ grid, notes });
     grid = next.grid;
     notes = next.notes;
+    wrong = new Set();
+    begin();
     render();
+    save();
   }
 
   function enter(v) {
-    if (!selected || solved) return;
+    if (!selected || game.solved) return;
     const [r, c] = selected;
-    if (given[r][c]) return;
+    if (given(r, c)) return;
     if (notesMode && v) {
       if (grid[r][c]) return; // notes only go into empty cells
       commit({ grid, notes: Sudoku.toggleNote(notes, r, c, v) });
+      Gamebox.sound('tap');
     } else {
       if (grid[r][c] === v && notes[r][c].length === 0) return; // nothing would change
       commit(Sudoku.placeValue(grid, notes, r, c, v));
+      if (game.solved) return;
+      if (v && Sudoku.conflicts(grid)[r][c]) Gamebox.sound('error');
+      else Gamebox.sound(v ? 'place' : 'tap');
     }
   }
 
   function undo() {
-    if (!history.length || solved) return;
+    if (!history.length || game.solved) return;
     ({ grid, notes } = history.pop());
+    wrong = new Set();
     render();
+    save();
   }
 
   function toggleNotesMode() {
     notesMode = !notesMode;
     render();
+  }
+
+  function fillNotes() {
+    if (game.solved) return;
+    const next = Sudoku.autoNotes(grid);
+    if (JSON.stringify(next) === JSON.stringify(notes)) { setStatus('Notes are already complete.'); return; }
+    commit({ grid, notes: next });
+    Gamebox.sound('tap');
+    setStatus('Filled in every candidate. Undo takes them back.');
+  }
+
+  function hint() {
+    if (game.solved) return;
+    const h = Sudoku.hint(grid, game.solution);
+    if (!h) return;
+    game.assisted = true;
+    selected = [h.r, h.c];
+    const why = {
+      wrong: `This cell was wrong; it is ${h.v}.`,
+      naked: `${h.v} is the only number that fits here: the others are in its row, column or box.`,
+      hidden: `This is the only place for ${h.v} in its ${h.unit}.`,
+      reveal: `No single step is left, so this cell was revealed: ${h.v}.`,
+    }[h.kind];
+    commit(Sudoku.placeValue(grid, notes, h.r, h.c, h.v));
+    if (game.solved) return;
+    Gamebox.sound('place');
+    setStatus(`Hint: ${why}`);
+    const el = cellEls[h.r][h.c];
+    el.classList.remove('hinted');
+    void el.offsetWidth; // restart the flash animation
+    el.classList.add('hinted');
+  }
+
+  function check() {
+    if (game.solved) return;
+    const bad = Sudoku.mistakes(grid, game.solution);
+    game.assisted = true;
+    wrong = new Set(bad.map(([r, c]) => r * n + c));
+    render();
+    save();
+    if (bad.length) Gamebox.sound('error');
+    setStatus(bad.length ? `${bad.length} ${bad.length === 1 ? 'number is' : 'numbers are'} wrong.` : 'No mistakes so far.');
   }
 
   function select(r, c) {
@@ -304,16 +715,14 @@
   }
 
   function moveSelection(dr, dc) {
-    if (!selected) {
-      selected = [0, 0];
-    } else {
-      selected = [
-        Math.min(n - 1, Math.max(0, selected[0] + dr)),
-        Math.min(n - 1, Math.max(0, selected[1] + dc)),
-      ];
-    }
+    selected = selected
+      ? [Math.min(n - 1, Math.max(0, selected[0] + dr)), Math.min(n - 1, Math.max(0, selected[1] + dc))]
+      : [0, 0];
     render();
+    cellEls[selected[0]][selected[1]].focus({ preventScroll: true });
   }
+
+  // ---------- drawing
 
   function buildBoard() {
     const [br, bc] = Sudoku.BOX[n];
@@ -355,7 +764,7 @@
     for (let v = 1; v <= n; v++) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'pad-btn';
+      b.className = 'btn ghost pad-btn';
       b.textContent = v;
       b.addEventListener('click', () => enter(v));
       els.pad.appendChild(b);
@@ -363,9 +772,10 @@
     }
     const clear = document.createElement('button');
     clear.type = 'button';
-    clear.className = 'pad-btn pad-clear';
+    clear.className = 'btn ghost pad-btn pad-clear';
     clear.textContent = '×';
     clear.title = 'Clear cell';
+    clear.setAttribute('aria-label', 'Clear cell');
     clear.addEventListener('click', () => enter(0));
     els.pad.appendChild(clear);
   }
@@ -385,6 +795,16 @@
     el.replaceChildren(box);
   }
 
+  function renderHeader() {
+    const diff = DIFF_LABEL[game.difficulty];
+    els.name.textContent = mode === 'daily'
+      ? `Daily #${Gamebox.dayNumber(game.key)} · ${diff}`
+      : `${n}×${n} · ${diff}`;
+    const best = Gamebox.best(mode === 'daily' ? 'daily' : modeId(n, game.difficulty));
+    els.bestStat.hidden = best == null;
+    els.best.textContent = best == null ? '' : Gamebox.formatTime(best);
+  }
+
   function render() {
     const bad = Sudoku.conflicts(grid);
     const [sr, sc] = selected || [-1, -1];
@@ -394,70 +814,101 @@
         const el = cellEls[r][c];
         const v = grid[r][c];
         renderCell(el, v, notes[r][c]);
-        el.classList.toggle('given', given[r][c]);
+        el.classList.toggle('given', given(r, c));
         el.classList.toggle('conflict', bad[r][c]);
+        el.classList.toggle('wrong', wrong.has(r * n + c));
         el.classList.toggle('selected', !!selected && sr === r && sc === c);
         // Light highlight for the selected cell's row, column and box, and for matching numbers.
         el.classList.toggle('peer', !!selected && Sudoku.isPeer(n, r, c, sr, sc));
         el.classList.toggle('same', !!selValue && v === selValue);
+        el.setAttribute('aria-label', `Row ${r + 1}, column ${c + 1}: ${v || 'empty'}`);
       }
     }
 
     const counts = Sudoku.countValues(grid);
     padEls.forEach((b, i) => b.classList.toggle('done', counts[i + 1] >= n));
     els.pad.classList.toggle('notes-mode', notesMode);
-    els.notes.classList.toggle('active', notesMode);
-    els.notes.setAttribute('aria-pressed', notesMode);
-    els.undo.disabled = !history.length || solved;
+    els.notes.setAttribute('aria-pressed', String(notesMode));
+    const over = game.solved;
+    els.undo.disabled = !history.length || over;
+    for (const b of [els.notes, els.autoNotes, els.check, els.hint]) b.disabled = over;
+    padEls.forEach((b) => { b.disabled = over; });
+    els.pad.lastChild.disabled = over;
 
-    if (!solved && Sudoku.isSolved(grid)) finish();
+    if (!over && Sudoku.isSolved(grid)) finish();
+  }
+
+  // ---------- the end
+
+  function shareText(secs, streak) {
+    return `Sudoku #${Gamebox.dayNumber(game.key)} ✏️ ${Gamebox.formatTime(secs)}${streak ? ` 🔥${streak}` : ''}`;
   }
 
   function finish() {
-    solved = true;
-    clearInterval(timerId);
-    const time = Date.now() - startTime;
-    els.timer.textContent = Sudoku.formatTime(time);
-    els.undo.disabled = true;
-    const best = loadBest();
-    let msg = `Solved in ${Sudoku.formatTime(time)}!`;
-    if (!best || time < best) {
-      saveBest(time);
-      showBest();
-      msg += ' New best time!';
-    }
-    els.status.textContent = msg;
+    game.solved = true;
+    timer.stop();
+    const secs = Math.floor(timer.seconds());
+    const daily = mode === 'daily';
+    // The streak after this solve: yesterday's streak plus today.
+    const streak = daily ? Gamebox.currentDailyStreak(Gamebox.loadStats()) + 1 : 0;
+    const res = Gamebox.record({
+      mode: daily ? 'daily' : modeId(n, game.difficulty),
+      won: true,
+      value: secs,
+      daily: daily ? game.key : undefined,
+      text: daily ? shareText(secs, streak) : undefined,
+      noBest: game.assisted,
+    });
+    selected = null;
+    render();
+    renderHeader();
+    save();
+    if (!daily) store.remove('practice');
+    Gamebox.sound('win');
+    showCard(secs, res.best, res.newBest, daily ? res.dailyStreak : 0);
   }
 
-  function newGame() {
-    n = Number(els.size.value);
-    const { puzzle } = Sudoku.makePuzzle(n, els.difficulty.value);
-    given = puzzle.map((row) => row.map((v) => v !== 0));
-    grid = Sudoku.clone(puzzle);
-    notes = Sudoku.emptyNotes(n);
-    history = [];
-    selected = null;
-    solved = false;
-    els.status.textContent = '';
-    clearInterval(timerId);
-    startTime = Date.now();
-    tick();
-    timerId = setInterval(tick, 1000);
-    showBest();
-    buildBoard();
-    buildPad();
-    render();
+  /** The card for a daily solved earlier today (after a reload). */
+  function showSolved() {
+    const today = Gamebox.dailyToday();
+    const secs = today && today.value != null ? today.value : Math.floor(timer.seconds());
+    showCard(secs, Gamebox.best('daily'), false, Gamebox.currentDailyStreak(Gamebox.loadStats()));
   }
+
+  function showCard(secs, best, newBest, streak) {
+    const daily = mode === 'daily';
+    const lines = [`Time ${Gamebox.formatTime(secs)}`];
+    if (game.assisted) lines.push('Solved with help, so no best time.');
+    else if (best != null && !newBest && best < secs) lines.push(`Best ${Gamebox.formatTime(best)}`);
+    if (daily && streak) lines.push(`Daily streak: ${streak} ${streak === 1 ? 'day' : 'days'}`);
+    hideResult = Gamebox.showResult(els.result, {
+      title: 'Solved!',
+      lines,
+      newBest,
+      share: daily ? shareText(secs, streak) : undefined,
+      delay: 400,
+      actions: [
+        daily
+          ? { label: 'Play practice', primary: true, onClick: () => setMode('practice') }
+          : { label: 'New game', primary: true, onClick: () => newPractice() },
+        { label: 'View board', onClick: () => hideResult() },
+      ],
+    });
+    setStatus(daily ? 'A new daily puzzle arrives tomorrow. Practice is unlimited.' : '');
+  }
+
+  // ---------- input
 
   document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    if (Gamebox.ignoreKey(e, { allowModifiers: true })) return;
+    const key = e.key.toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && key === 'z') {
       e.preventDefault();
       undo();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    const key = e.key.toLowerCase();
     if (arrows[e.key]) {
       e.preventDefault();
       moveSelection(...arrows[e.key]);
@@ -469,14 +920,36 @@
       toggleNotesMode();
     } else if (key === 'u') {
       undo();
+    } else if (key === 'h') {
+      hint();
+    } else if (e.key === 'Escape' && selected) {
+      selected = null;
+      render();
     }
   });
 
-  els.newGame.addEventListener('click', newGame);
-  els.size.addEventListener('change', newGame);
-  els.difficulty.addEventListener('change', newGame);
+  els.newGame.addEventListener('click', requestNewGame);
+  els.size.addEventListener('change', changeSettings);
+  els.difficulty.addEventListener('change', changeSettings);
   els.notes.addEventListener('click', toggleNotesMode);
+  els.autoNotes.addEventListener('click', fillNotes);
+  els.check.addEventListener('click', check);
+  els.hint.addEventListener('click', hint);
   els.undo.addEventListener('click', undo);
+  els.tabs.forEach((t) => t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); }));
 
-  newGame();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { save(); return; }
+    // Midnight rollover: a finished or untouched daily moves on to today's.
+    if (mode === 'daily' && game && game.key !== Gamebox.today() && !started()) loadDaily();
+  });
+  window.addEventListener('pagehide', save);
+
+  const settings = store.get('settings');
+  if (settings) {
+    els.size.value = String(settings.size);
+    els.difficulty.value = settings.difficulty;
+  }
+  const urlMode = Gamebox.param('mode');
+  setMode(urlMode === 'daily' || urlMode === 'practice' ? urlMode : store.get('mode') === 'practice' ? 'practice' : 'daily');
 })();

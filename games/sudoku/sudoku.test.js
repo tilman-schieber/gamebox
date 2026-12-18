@@ -139,10 +139,119 @@ test('countValues counts each number on the board', () => {
   assert.ok(counts.slice(1).every((k) => k === 4 || k === 3));
 });
 
-test('formatTime shows m:ss', () => {
-  assert.strictEqual(S.formatTime(0), '0:00');
-  assert.strictEqual(S.formatTime(9999), '0:09');
-  assert.strictEqual(S.formatTime(754000), '12:34');
+const Gamebox = require('../shared/gamebox.js');
+
+// Arto Inkala's well-known very hard puzzle: far beyond pairs and pointing.
+const VERY_HARD = [
+  '800000000', '003600000', '070090200', '050007000', '000045700',
+  '000100030', '001000068', '008500010', '090000400',
+];
+
+test('logicSolve finishes a singles puzzle and reports level 1', () => {
+  const { puzzle, solution } = S.makePuzzle(9, 'easy', seeded(11));
+  const out = S.logicSolve(puzzle, 1);
+  assert.ok(out.solved);
+  assert.strictEqual(out.level, 1);
+  assert.deepStrictEqual(out.grid, solution);
+});
+
+test('logicSolve does not change its input and stops without guessing', () => {
+  const g = S.empty(9);
+  const before = JSON.stringify(g);
+  const out = S.logicSolve(g, 2);
+  assert.strictEqual(out.solved, false);
+  assert.strictEqual(JSON.stringify(g), before);
+});
+
+test('grade ranks puzzles by the technique they need', () => {
+  for (const d of ['easy', 'medium']) {
+    assert.strictEqual(S.grade(S.makePuzzle(9, d, seeded(5)).puzzle), 1, d);
+  }
+  const hard = S.makePuzzle(9, 'hard', seeded(5));
+  assert.strictEqual(hard.level, 2);
+  assert.strictEqual(S.grade(hard.puzzle), 2);
+  assert.strictEqual(S.logicSolve(hard.puzzle, 1).solved, false, 'singles alone are not enough');
+  assert.deepStrictEqual(S.logicSolve(hard.puzzle, 2).grid, hard.solution);
+  // A puzzle beyond pairs and pointing grades 3.
+  const tough = VERY_HARD.map((row) => [...row].map(Number));
+  assert.strictEqual(S.grade(tough), 3);
+});
+
+test('9×9 hard puzzles need pairs or pointing across many seeds', () => {
+  for (let s = 1; s <= 8; s++) {
+    const p = S.makePuzzle(9, 'hard', seeded(100 + s));
+    assert.strictEqual(S.grade(p.puzzle), 2, `seed ${s}`);
+    assert.strictEqual(S.countSolutions(S.clone(p.puzzle), 2), 1);
+  }
+});
+
+test('9×9 generation is fast', () => {
+  for (const d of ['easy', 'medium', 'hard']) {
+    const t = Date.now();
+    for (let i = 0; i < 5; i++) S.makePuzzle(9, d, seeded(200 + i));
+    assert.ok((Date.now() - t) / 5 < 300, `${d} took ${(Date.now() - t) / 5}ms on average`);
+  }
+});
+
+test('daily is the same for a date and follows the weekday difficulty', () => {
+  const key = '2026-12-14'; // a Monday
+  const day = Gamebox.weekday(key);
+  const a = S.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', key)), day);
+  const b = S.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', key)), day);
+  assert.deepStrictEqual(a.puzzle, b.puzzle);
+  assert.strictEqual(a.difficulty, 'easy');
+  assert.strictEqual(S.dailyDifficulty(6), 'hard');
+  assert.strictEqual(S.dailyDifficulty(0), 'hard');
+  const other = S.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', '2026-12-15')), 2);
+  assert.notDeepStrictEqual(other.puzzle, a.puzzle);
+});
+
+test('mistakes lists entries that differ from the solution', () => {
+  const { puzzle, solution } = S.makePuzzle(4, 'easy', seeded(3));
+  const g = S.clone(puzzle);
+  const empty = [];
+  g.forEach((row, r) => row.forEach((v, c) => { if (!v) empty.push([r, c]); }));
+  const [r1, c1] = empty[0];
+  const [r2, c2] = empty[1];
+  g[r1][c1] = solution[r1][c1];
+  g[r2][c2] = (solution[r2][c2] % 4) + 1;
+  assert.deepStrictEqual(S.mistakes(g, solution), [[r2, c2]]);
+});
+
+test('autoNotes fills the candidates of empty cells only', () => {
+  const { puzzle } = S.makePuzzle(9, 'medium', seeded(9));
+  const notes = S.autoNotes(puzzle);
+  puzzle.forEach((row, r) => row.forEach((v, c) => {
+    assert.deepStrictEqual(notes[r][c], v ? [] : S.candidates(puzzle, r, c));
+  }));
+});
+
+test('hint fixes a wrong entry first, then gives a forced cell', () => {
+  const { puzzle, solution } = S.makePuzzle(9, 'easy', seeded(21));
+  let h = S.hint(puzzle, solution);
+  assert.ok(['naked', 'hidden'].includes(h.kind), h.kind);
+  assert.strictEqual(h.v, solution[h.r][h.c]);
+  assert.strictEqual(puzzle[h.r][h.c], 0);
+
+  const g = S.clone(puzzle);
+  const [r, c] = [h.r, h.c];
+  g[r][c] = (solution[r][c] % 9) + 1;
+  h = S.hint(g, solution);
+  assert.deepStrictEqual([h.kind, h.r, h.c, h.v], ['wrong', r, c, solution[r][c]]);
+
+  assert.strictEqual(S.hint(solution, solution), null);
+});
+
+test('repeated hints solve a hard puzzle', () => {
+  const { puzzle, solution } = S.makePuzzle(9, 'hard', seeded(31));
+  const g = S.clone(puzzle);
+  for (let k = 0; k < 81; k++) {
+    const h = S.hint(g, solution);
+    if (!h) break;
+    assert.strictEqual(h.v, solution[h.r][h.c]);
+    g[h.r][h.c] = h.v;
+  }
+  assert.deepStrictEqual(g, solution);
 });
 
 console.log('sudoku tests done');
