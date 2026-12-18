@@ -12,7 +12,7 @@
   aspect-ratio: 1 / 1;
   gap: 2px;
   padding: 6px;
-  background: var(--text-strong);
+  background: var(--board);
   border-radius: 14px;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.1);
 }
@@ -36,7 +36,9 @@
   .cell.flood { animation: none; }
 }
 
-/* The region the next move recolours: its cells merge (covering the gaps) and its outer edge is outlined. */
+/* The region the next move recolours: its cells merge (covering the gaps) and its
+   edges towards the rest of the board are outlined. Square corners, so no frame
+   colour peeks through where the gaps cross. */
 .cell { position: relative; }
 
 .cell.region::after {
@@ -44,17 +46,40 @@
   position: absolute;
   inset: -1.5px;
   background: inherit;
-  border: 0 solid #fff;
-  border-radius: 1px;
-  box-shadow: none;
+  border: 0 solid var(--region-line);
   pointer-events: none;
   z-index: 1;
 }
+
+.board { --region-line: #fff; }
 
 .cell.edge-t::after { border-top-width: 3px; }
 .cell.edge-b::after { border-bottom-width: 3px; }
 .cell.edge-l::after { border-left-width: 3px; }
 .cell.edge-r::after { border-right-width: 3px; }
+
+/* ---------- colour-blind aid: a symbol per colour on cells and swatches ---------- */
+
+[data-c="0"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='6'/%3E%3C/svg%3E"); }
+[data-c="1"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 3 17 16H3z'/%3E%3C/svg%3E"); }
+[data-c="2"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='4' y='4' width='12' height='12' rx='1'/%3E%3C/svg%3E"); }
+[data-c="3"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2 18 10 10 18 2 10z'/%3E%3C/svg%3E"); }
+[data-c="4"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7.5 3h5v4.5H17v5h-4.5V17h-5v-4.5H3v-5h4.5z'/%3E%3C/svg%3E"); }
+[data-c="5"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2.5l2.2 4.8 5.3.6-3.9 3.6 1.1 5.2L10 14l-4.7 2.7 1.1-5.2-3.9-3.6 5.3-.6z'/%3E%3C/svg%3E"); }
+
+.symbols .cell::before,
+.symbols .swatch::before {
+  content: "";
+  position: absolute;
+  inset: 24%;
+  z-index: 2;
+  background: rgb(0 0 0 / 0.42);
+  -webkit-mask: var(--sym) center / contain no-repeat;
+  mask: var(--sym) center / contain no-repeat;
+  pointer-events: none;
+}
+
+.symbols .swatch::before { inset: 28%; }
 
 /* ---------- colour palette ---------- */
 
@@ -66,6 +91,7 @@
 }
 
 .swatch {
+  position: relative;
   width: 52px;
   height: 52px;
   border-radius: 50%;
@@ -73,6 +99,21 @@
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
   cursor: pointer;
   transition: transform 0.12s ease;
+}
+
+/* Key number in a small badge, so 1-N need no guessing. */
+.swatch .key {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-strong);
+  font: 700 12px/18px system-ui, sans-serif;
 }
 
 .swatch:hover:not(:disabled) { transform: translateY(-3px) scale(1.06); }
@@ -118,3 +159,20 @@
   font-weight: 600;
   color: var(--text-muted);
 }
+
+/* ---------- undo and symbols ---------- */
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .board { gap: 1.5px; padding: 4px; border-radius: 10px; }
+  .palette { gap: 12px; }
+  .swatch { width: 46px; height: 46px; }
+}
+
+/* The shared label style sets display, which would beat the hidden attribute. */
+.controls label[hidden] { display: none; }

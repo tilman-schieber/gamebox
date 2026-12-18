@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Flood-It</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -20,14 +21,18 @@
     </header>
 
     <div class="controls">
-      <label>Size
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="true">Practice</button>
+      </div>
+      <label id="size-label">Size
         <select id="size">
           <option value="8">8 × 8</option>
           <option value="12" selected>12 × 12</option>
           <option value="16">16 × 16</option>
         </select>
       </label>
-      <label>Difficulty
+      <label id="difficulty-label">Difficulty
         <select id="difficulty">
           <option value="easy">Easy</option>
           <option value="medium" selected>Medium</option>
@@ -37,13 +42,23 @@
       <button id="new-game" class="btn" type="button">New game</button>
     </div>
 
+    <div class="stats">
+      <p class="stat name" id="name">Practice</p>
+      <p class="stat">Par <strong id="par"></strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+    </div>
+
     <div id="board" class="board"></div>
     <div id="palette" class="palette"></div>
     <div class="moves-bar">
       <div id="moves" class="meter" role="presentation"><span></span></div>
       <p id="moves-text" class="moves-text"></p>
     </div>
-    <p class="help">Pick a colour to recolour the region in the top-left corner. Make the whole board one colour before you run out of moves. Keys <kbd>1</kbd>–<kbd>6</kbd> also pick colours.</p>
+    <div class="actions">
+      <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
+      <button id="symbols" class="btn ghost" type="button" aria-pressed="false" title="Show a symbol for each colour">Symbols</button>
+    </div>
+    <p class="help">Pick a colour to recolour the region in the top-left corner. Fill the board with one colour within the move limit. Keys: <kbd>1</kbd>–<kbd id="key-max">5</kbd> colours, <kbd>U</kbd> undo, <kbd>N</kbd> new game.</p>
   </main>
 
   <script src="flood-it.js"></script>
