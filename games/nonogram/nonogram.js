@@ -240,10 +240,62 @@
       return out;
     },
 
-    /** Milliseconds as m:ss. */
-    formatTime(ms) {
-      const s = Math.floor(ms / 1000);
-      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    /** Cells [r, c] the player got wrong: filled where the picture is empty, or crossed where it is filled. */
+    mistakes(board, solution) {
+      const out = [];
+      board.forEach((row, r) => row.forEach((v, c) => {
+        if ((v === FILLED && !solution[r][c]) || (v === CROSS && solution[r][c])) out.push([r, c]);
+      }));
+      return out;
+    },
+
+    /**
+     * The next cell to fill or cross, and why. A wrong cell comes first;
+     * otherwise a cell that line logic on one row or column decides from what
+     * is on the board now; failing that, a filled cell of the picture.
+     * Returns { r, c, v: FILLED|CROSS, kind: 'wrong'|'line'|'reveal', line, index } or null.
+     */
+    hint(board, solution) {
+      const wrong = Nonogram.mistakes(board, solution);
+      if (wrong.length) {
+        const [r, c] = wrong[0];
+        return { r, c, v: solution[r][c] ? FILLED : CROSS, kind: 'wrong' };
+      }
+      const h = board.length;
+      const w = board[0].length;
+      const { rows, cols } = Nonogram.clues(solution);
+      const known = (v) => (v === FILLED ? FILLED : v === CROSS ? EMPTY : UNKNOWN);
+      const fromLine = (line, clue) => {
+        const next = Nonogram.solveLine(line, clue);
+        if (!next) return -1;
+        // Prefer a filled cell: it shows more of the picture than a cross.
+        let empty = -1;
+        for (let i = 0; i < line.length; i++) {
+          if (line[i] !== UNKNOWN || next[i] === UNKNOWN) continue;
+          if (next[i] === FILLED) return i;
+          if (empty < 0) empty = i;
+        }
+        return empty;
+      };
+      for (let r = 0; r < h; r++) {
+        const c = fromLine(board[r].map(known), rows[r]);
+        if (c >= 0) return { r, c, v: solution[r][c] ? FILLED : CROSS, kind: 'line', line: 'row', index: r };
+      }
+      for (let c = 0; c < w; c++) {
+        const r = fromLine(Nonogram.column(board, c).map(known), cols[c]);
+        if (r >= 0) return { r, c, v: solution[r][c] ? FILLED : CROSS, kind: 'line', line: 'column', index: c };
+      }
+      for (let r = 0; r < h; r++) {
+        for (let c = 0; c < w; c++) {
+          if (solution[r][c] && board[r][c] !== FILLED) return { r, c, v: FILLED, kind: 'reveal' };
+        }
+      }
+      return null;
+    },
+
+    /** The daily picture: a random 10×10 grid that line logic solves, from `rng`. */
+    daily(rng) {
+      return Nonogram.randomPuzzle(10, rng, 0.55, 2000);
     },
   };
 
@@ -257,49 +309,73 @@
 
   const PUZZLES = window.NONOGRAM_PUZZLES || [];
   const SIZES = [5, 10, 15];
-  const STORE_KEY = 'nonogram-progress';
   const MAX_CELL = { 5: 52, 10: 36, 15: 28 };
+  const HISTORY_KEEP = 200; // undo steps kept in saved boards
+
+  const store = Gamebox.init({
+    id: 'nonogram',
+    title: 'Nonogram',
+    metric: { label: 'Best time', better: 'low', format: Gamebox.formatTime },
+    modes: (id) => (id === 'daily' ? 'Daily' : `${id}×${id}`),
+    daily: true,
+  });
+
+  const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const bySize = (size) => PUZZLES.filter((p) => p.rows.length === size);
+  const idOf = (p) => `${p.rows.length}-${slug(p.name)}`;
+
+  // Old progress (times in ms) moves into the store (times in s). The best of
+  // each size also becomes that size's best in the stats.
+  store.migrate('nonogram-progress', 'progress', (raw) => {
+    const old = JSON.parse(raw) || {};
+    const secs = (ms) => Math.floor((ms || 0) / 1000);
+    const best = {};
+    for (const [id, ms] of Object.entries(old.best || {})) if (!id.startsWith('random')) best[id] = secs(ms);
+    const boards = {};
+    for (const [id, b] of Object.entries(old.boards || {})) boards[id] = { cells: b.cells, elapsed: secs(b.elapsed) };
+    const stats = store.get('stats', null) || Gamebox.emptyStats();
+    for (const [id, s] of Object.entries(best)) {
+      const size = id.split('-')[0];
+      const m = Object.assign({ played: 0, won: 0, streak: 0, maxStreak: 0, best: null, total: 0, last: null }, stats.modes[size]);
+      if (m.best == null || s < m.best) m.best = s;
+      stats.modes[size] = m;
+    }
+    if (Object.keys(best).length) store.set('stats', stats);
+    return { solved: old.solved || {}, best, boards, last: old.last || null };
+  });
+
+  // { solved: {id: true}, best: {id: secs}, boards: {id: saved}, random: saved, last: {size, puzzle} }
+  const progress = Object.assign({ solved: {}, best: {}, boards: {}, random: null, last: null }, store.get('progress', {}));
+  const saveProgress = () => store.set('progress', progress);
 
   const els = {
     board: document.getElementById('board'),
+    wrap: document.getElementById('board-wrap'),
+    result: document.getElementById('result'),
     size: document.getElementById('size'),
+    sizeLabel: document.getElementById('size-label'),
     puzzle: document.getElementById('puzzle'),
-    timer: document.getElementById('timer'),
+    puzzleLabel: document.getElementById('puzzle-label'),
+    solvedCount: document.getElementById('solved-count'),
+    gallery: document.getElementById('gallery'),
+    tabs: [...document.querySelectorAll('.tab[data-mode]')],
+    name: document.getElementById('name'),
+    time: document.getElementById('time'),
     best: document.getElementById('best'),
+    bestStat: document.getElementById('best-stat'),
     undo: document.getElementById('undo'),
     mark: document.getElementById('mark'),
     restart: document.getElementById('restart'),
+    check: document.getElementById('check'),
+    hint: document.getElementById('hint'),
     status: document.getElementById('status'),
   };
 
-  const slug = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const bySize = (n) => PUZZLES.filter((p) => p.rows.length === n);
-
-  // ---- saved progress: { solved: {id: true}, best: {id: ms}, boards: {id: {cells, elapsed}}, last }
-
-  function loadStore() {
-    try {
-      const s = JSON.parse(localStorage.getItem(STORE_KEY)) || {};
-      return { solved: s.solved || {}, best: s.best || {}, boards: s.boards || {}, last: s.last || null };
-    } catch {
-      return { solved: {}, best: {}, boards: {}, last: null };
-    }
-  }
-
-  function saveStore() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(store));
-    } catch {
-      // Storage unavailable (e.g. private mode): progress just isn't kept.
-    }
-  }
-
-  let store = loadStore();
-
   // ---- game state
 
+  let mode = 'daily';   // 'daily' or 'practice'
   let n = 10;
-  let puzzle = null;    // { id, name, rows, palette, random }
+  let puzzle = null;    // { id, name, rows, palette, random, daily, key, index }
   let solution = null;  // 0/1 grid
   let rowClues = null;
   let colClues = null;
@@ -307,37 +383,43 @@
   let history = [];     // earlier boards, for undo
   let markMode = false;
   let solved = false;
-  let startTime = 0;    // Date.now() minus the time already played
-  let timerId = null;
+  let assisted = false; // a hint or check was used: no best time
+  let wrong = new Set(); // cells marked by Check, until the next change
   let lastCell = null;  // [r, c] of the last change, where the reveal ripple starts
   let cursor = null;    // keyboard cursor [r, c], or null when not used
   let hover = null;     // [r, c] under the pointer
+  let hideResult = () => {};
 
   let cellEls = null;
   let rowClueEls = null;
   let colClueEls = null;
   let gridEl = null;
-  let resultEl = null;
 
+  const timer = Gamebox.timer((s) => { els.time.textContent = Gamebox.formatTime(s); });
   const cloneBoard = (b) => b.map((row) => row.slice());
   const encode = (b) => b.map((row) => row.join('')).join('');
-  const decode = (s) => Array.from({ length: n }, (_, r) => Array.from(s.slice(r * n, r * n + n), Number));
+  const decode = (s, size = n) => Array.from({ length: size }, (_, r) => Array.from(s.slice(r * size, r * size + size), Number));
+  const setStatus = (text) => { els.status.textContent = text; };
+  const started = () => !solved && (history.length > 0 || board.some((row) => row.some((v) => v !== 0)));
+  const toRows = (grid) => grid.map((row) => row.map((v) => (v ? '#' : '.')).join(''));
 
-  function colourOf(r, c) {
-    if (puzzle.random) return `hsl(${Math.round(((r + c) / (2 * n - 2)) * 280 + 190) % 360} 62% 55%)`;
-    const ch = puzzle.rows[r][c];
-    return (puzzle.palette && puzzle.palette[ch]) || 'var(--text-strong)';
+  /** Colour of a filled cell of picture p in the reveal. */
+  function colourOf(p, r, c) {
+    const size = p.rows.length;
+    if (p.random) return `hsl(${Math.round(((r + c) / (2 * size - 2)) * 280 + 190) % 360} 62% 55%)`;
+    const ch = p.rows[r][c];
+    return (p.palette && p.palette[ch]) || 'var(--text-strong)';
   }
 
   // ---- picker
 
   function fillPuzzleSelect(selected) {
     els.puzzle.innerHTML = '';
-    bySize(n).forEach((p, i) => {
+    const list = bySize(n);
+    list.forEach((p, i) => {
       const o = document.createElement('option');
       o.value = String(i);
-      const id = `${n}-${slug(p.name)}`;
-      o.textContent = store.solved[id] ? `✓ ${p.name}` : `Puzzle ${i + 1}`;
+      o.textContent = progress.solved[idOf(p)] ? `✓ ${p.name}` : `Puzzle ${i + 1}`;
       els.puzzle.appendChild(o);
     });
     const o = document.createElement('option');
@@ -345,27 +427,31 @@
     o.textContent = 'Random';
     els.puzzle.appendChild(o);
     els.puzzle.value = selected;
+    const done = list.filter((p) => progress.solved[idOf(p)]).length;
+    els.solvedCount.textContent = `${done}/${list.length} solved`;
   }
 
-  // ---- timer and best time
+  // ---- saving
 
-  function elapsed() {
-    return Date.now() - startTime;
-  }
-
-  function tick() {
-    els.timer.textContent = Nonogram.formatTime(elapsed());
-  }
-
-  function showBest() {
-    const best = store.best[puzzle.id];
-    els.best.textContent = best ? `Best ${Nonogram.formatTime(best)}` : '';
+  function snapshot() {
+    return {
+      cells: encode(board),
+      elapsed: timer.seconds(),
+      history: history.slice(-HISTORY_KEEP).map(encode),
+      assisted,
+    };
   }
 
   function saveBoard() {
-    if (puzzle.random || solved) return;
-    store.boards[puzzle.id] = { cells: encode(board), elapsed: elapsed() };
-    saveStore();
+    if (!puzzle) return;
+    if (puzzle.daily) {
+      store.set('daily', { key: puzzle.key, ...snapshot(), solved });
+      return;
+    }
+    if (solved) return;
+    if (puzzle.random) progress.random = { n, rows: puzzle.rows, ...snapshot() };
+    else if (started()) progress.boards[puzzle.id] = snapshot();
+    saveProgress();
   }
 
   // ---- building the board
@@ -378,33 +464,23 @@
     const corner = document.createElement('div');
     corner.className = 'corner';
 
+    const clueEl = (clue, cls, wrapEl) => {
+      const el = document.createElement('div');
+      el.className = `clue ${cls}`;
+      for (const v of clue.length ? clue : [0]) {
+        const s = document.createElement('span');
+        s.textContent = v;
+        el.appendChild(s);
+      }
+      wrapEl.appendChild(el);
+      return el;
+    };
     const colWrap = document.createElement('div');
     colWrap.className = 'col-clues';
-    colClueEls = colClues.map((clue) => {
-      const el = document.createElement('div');
-      el.className = 'clue col';
-      for (const v of clue.length ? clue : [0]) {
-        const s = document.createElement('span');
-        s.textContent = v;
-        el.appendChild(s);
-      }
-      colWrap.appendChild(el);
-      return el;
-    });
-
+    colClueEls = colClues.map((clue) => clueEl(clue, 'col', colWrap));
     const rowWrap = document.createElement('div');
     rowWrap.className = 'row-clues';
-    rowClueEls = rowClues.map((clue) => {
-      const el = document.createElement('div');
-      el.className = 'clue row';
-      for (const v of clue.length ? clue : [0]) {
-        const s = document.createElement('span');
-        s.textContent = v;
-        el.appendChild(s);
-      }
-      rowWrap.appendChild(el);
-      return el;
-    });
+    rowClueEls = rowClues.map((clue) => clueEl(clue, 'row', rowWrap));
 
     gridEl = document.createElement('div');
     gridEl.className = 'grid';
@@ -424,12 +500,7 @@
       }
     }
 
-    resultEl = document.createElement('div');
-    resultEl.className = 'result-card';
-    resultEl.setAttribute('role', 'status');
-    resultEl.hidden = true;
-
-    els.board.append(corner, colWrap, rowWrap, gridEl, resultEl);
+    els.board.append(corner, colWrap, rowWrap, gridEl);
     attachPointer();
     layout();
   }
@@ -437,7 +508,7 @@
   /** Sizes the cells so clues plus grid fit the available width. */
   function layout() {
     if (!gridEl) return;
-    const avail = els.board.parentElement.clientWidth;
+    const avail = els.wrap.clientWidth;
     const maxRowNums = Math.max(...rowClues.map((cl) => Math.max(cl.length, 1)));
     // First guess with the clue font at its smallest, then measure the real clue width.
     let cell = Math.min(MAX_CELL[n], Math.floor((avail - 4 - maxRowNums * 14) / n));
@@ -460,6 +531,7 @@
         const v = board[r][c];
         el.classList.toggle('filled', v === FILLED);
         el.classList.toggle('cross', v === CROSS);
+        el.classList.toggle('wrong', wrong.has(r * n + c));
         el.classList.toggle('hl', !!hover && (hover[0] === r || hover[1] === c));
         el.classList.toggle('cursor', !!cursor && cursor[0] === r && cursor[1] === c);
       }
@@ -468,8 +540,10 @@
     colClues.forEach((clue, c) => renderClue(colClueEls[c], Nonogram.column(board, c), clue, !!hover && hover[1] === c));
     els.undo.disabled = !history.length || solved;
     els.restart.disabled = solved;
-    els.mark.classList.toggle('active', markMode);
-    els.mark.setAttribute('aria-pressed', markMode);
+    els.mark.disabled = solved;
+    els.check.disabled = solved;
+    els.hint.disabled = solved;
+    els.mark.setAttribute('aria-pressed', String(markMode && !solved));
   }
 
   function renderClue(el, line, clue, hl) {
@@ -478,6 +552,16 @@
     for (let i = 0; i < spans.length; i++) spans[i].classList.toggle('done', done[i]);
     el.classList.toggle('done', done.every(Boolean));
     el.classList.toggle('hl', hl);
+  }
+
+  function renderHeader() {
+    if (puzzle.daily) els.name.textContent = `Daily #${Gamebox.dayNumber(puzzle.key)}`;
+    else if (puzzle.random) els.name.textContent = `Random ${n}×${n}`;
+    else els.name.textContent = solved || progress.solved[puzzle.id] ? puzzle.name : `Puzzle ${puzzle.index + 1}`;
+    // Random practice pictures have no best: each one is different.
+    const best = puzzle.daily ? Gamebox.best('daily') : puzzle.random ? null : progress.best[puzzle.id];
+    els.bestStat.hidden = best == null;
+    els.best.textContent = best == null ? '' : Gamebox.formatTime(best);
   }
 
   // ---- changing the board
@@ -493,18 +577,22 @@
     if (encode(next) === encode(before)) {
       board = before;
       render();
-      return;
+      return false;
     }
     history.push(before);
     board = next;
+    wrong = new Set();
+    if (!timer.running) timer.start();
     render();
     checkWin();
     saveBoard();
+    return true;
   }
 
   function undo() {
     if (!history.length || solved) return;
     board = history.pop();
+    wrong = new Set();
     render();
     saveBoard();
   }
@@ -516,8 +604,40 @@
   }
 
   function toggleMark() {
+    if (solved) return;
     markMode = !markMode;
     render();
+  }
+
+  function hint() {
+    if (solved) return;
+    const h = Nonogram.hint(board, solution);
+    if (!h) return;
+    assisted = true;
+    const what = h.v === FILLED ? 'filled' : 'empty';
+    const why = {
+      wrong: `this cell was wrong; it is ${what}.`,
+      line: `the clue of ${h.line} ${h.index + 1} only works if this cell is ${what}.`,
+      reveal: `no single line decides a cell, so one was revealed.`,
+    }[h.kind];
+    lastCell = [h.r, h.c];
+    cursor = [h.r, h.c];
+    const before = board;
+    commit(paint(before, [[h.r, h.c]], before[h.r][h.c], h.v), before);
+    if (solved) return;
+    Gamebox.sound('tap');
+    setStatus(`Hint: ${why}`);
+  }
+
+  function check() {
+    if (solved) return;
+    const bad = Nonogram.mistakes(board, solution);
+    assisted = true;
+    wrong = new Set(bad.map(([r, c]) => r * n + c));
+    render();
+    saveBoard();
+    if (bad.length) Gamebox.sound('error');
+    setStatus(bad.length ? `${bad.length} ${bad.length === 1 ? 'cell is' : 'cells are'} wrong.` : 'No mistakes so far.');
   }
 
   /** The state a tap on a cell turns it into, for fill or cross. */
@@ -600,10 +720,10 @@
 
     const endDrag = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const before = drag.before;
+      const { before, target } = drag;
       drag = null;
       if (e.pointerType !== 'mouse') hover = null;
-      commit(board, before);
+      if (commit(board, before) && !solved && target === FILLED) Gamebox.sound('tap');
     };
     gridEl.addEventListener('pointerup', endDrag);
     gridEl.addEventListener('pointercancel', endDrag);
@@ -620,12 +740,12 @@
     const [r, c] = cursor;
     lastCell = cursor;
     const before = board;
-    commit(paint(before, [cursor], before[r][c], targetFor(before[r][c], cross || markMode)), before);
+    const target = targetFor(before[r][c], cross || markMode);
+    if (commit(paint(before, [cursor], before[r][c], target), before) && !solved && target === FILLED) Gamebox.sound('tap');
   }
 
   document.addEventListener('keydown', (e) => {
-    const tag = e.target && e.target.tagName;
-    if (tag === 'SELECT' || tag === 'INPUT') return;
+    if (Gamebox.ignoreKey(e, { allowModifiers: true })) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       undo();
@@ -652,37 +772,61 @@
       toggleMark();
     } else if (key === 'u') {
       undo();
+    } else if (key === 'h') {
+      hint();
+    } else if (e.key === 'Escape' && cursor) {
+      cursor = null;
+      render();
     }
   });
 
   // ---- winning
 
+  function shareText(secs, streak) {
+    return `Nonogram #${Gamebox.dayNumber(puzzle.key)} 🖼 ${Gamebox.formatTime(secs)}${streak ? ` 🔥${streak}` : ''}`;
+  }
+
   function checkWin() {
     if (solved || !Nonogram.isSolved(board, rowClues, colClues)) return;
     solved = true;
-    clearInterval(timerId);
-    const time = elapsed();
-    els.timer.textContent = Nonogram.formatTime(time);
-    const best = store.best[puzzle.id];
-    const newBest = !best || time < best;
-    if (newBest) store.best[puzzle.id] = time;
-    if (!puzzle.random) {
-      store.solved[puzzle.id] = true;
-      delete store.boards[puzzle.id];
+    timer.stop();
+    const secs = Math.floor(timer.seconds());
+    let res;
+    let best = null;
+    let newBest = false;
+    if (puzzle.daily) {
+      // The streak after this solve: yesterday's streak plus today.
+      const streak = Gamebox.currentDailyStreak(Gamebox.loadStats()) + 1;
+      res = Gamebox.record({ mode: 'daily', won: true, value: secs, daily: puzzle.key, text: shareText(secs, streak), noBest: assisted });
+      ({ best, newBest } = res);
+    } else if (puzzle.random) {
+      Gamebox.record({ mode: String(n), won: true, value: secs, noBest: true });
+      progress.random = null;
+    } else {
+      Gamebox.record({ mode: String(n), won: true, value: secs, noBest: assisted });
+      // Built-in pictures keep their own best, separate from the size's best.
+      const old = progress.best[puzzle.id];
+      if (!assisted && (old == null || secs < old)) {
+        progress.best[puzzle.id] = secs;
+        newBest = old != null;
+      }
+      best = progress.best[puzzle.id] ?? null;
+      progress.solved[puzzle.id] = true;
+      delete progress.boards[puzzle.id];
       fillPuzzleSelect(els.puzzle.value);
     }
-    saveStore();
-    showBest();
+    saveProgress();
+    saveBoard();
     hover = null;
     cursor = null;
     render();
-    els.status.textContent = `Solved: ${puzzle.name}!`;
-    reveal(() => showResult(time, best, newBest));
+    renderHeader();
+    Gamebox.sound('win');
+    reveal(() => showCard(secs, best, newBest, puzzle.daily ? res.dailyStreak : 0));
   }
 
   /** Crosses fade out and the filled cells ripple into the picture's colours. */
   function reveal(done) {
-    const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const [r0, c0] = lastCell || [(n - 1) / 2, (n - 1) / 2];
     let maxDist = 1;
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) maxDist = Math.max(maxDist, Math.hypot(r - r0, c - c0));
@@ -690,25 +834,28 @@
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
         const el = cellEls[r][c];
-        el.style.setProperty('--pic', solution[r][c] ? colourOf(r, c) : 'transparent');
-        el.style.setProperty('--delay', reduced ? '0ms' : `${Math.round(Math.hypot(r - r0, c - c0) * step)}ms`);
+        el.style.setProperty('--pic', solution[r][c] ? colourOf(puzzle, r, c) : 'transparent');
+        el.style.setProperty('--delay', Gamebox.reducedMotion ? '0ms' : `${Math.round(Math.hypot(r - r0, c - c0) * step)}ms`);
       }
     }
     els.board.classList.add('reveal');
-    setTimeout(done, reduced ? 300 : Math.round(maxDist * step) + 1300);
+    const current = puzzle;
+    setTimeout(() => { if (puzzle === current && solved) done(); }, Gamebox.reducedMotion ? 300 : Math.round(maxDist * step) + 1300);
   }
 
-  function thumbnail() {
-    const scale = Math.max(4, Math.floor(84 / n));
+  /** A small picture of p (its solution) on a canvas. */
+  function thumbnail(p, px = 84) {
+    const size = p.rows.length;
+    const scale = Math.max(2, Math.floor(px / size));
     const cv = document.createElement('canvas');
     cv.className = 'thumb';
-    cv.width = cv.height = n * scale;
+    cv.width = cv.height = size * scale;
     const ctx = cv.getContext('2d');
     const ink = getComputedStyle(document.documentElement).getPropertyValue('--text-strong').trim();
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        if (!solution[r][c]) continue;
-        const col = colourOf(r, c);
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (p.rows[r][c] === '.') continue;
+        const col = colourOf(p, r, c);
         ctx.fillStyle = col.startsWith('var(') ? ink : col;
         ctx.fillRect(c * scale, r * scale, scale, scale);
       }
@@ -716,107 +863,224 @@
     return cv;
   }
 
-  function showResult(time, oldBest, newBest) {
-    if (!solved) return; // a new puzzle was picked meanwhile
-    resultEl.innerHTML = '';
-    const h = document.createElement('h2');
-    h.textContent = puzzle.name;
-    const p = document.createElement('p');
-    p.textContent = `Time ${Nonogram.formatTime(time)}`;
-    const q = document.createElement('p');
-    q.className = 'result-best';
-    q.textContent = newBest
-      ? (oldBest ? `New best time! (was ${Nonogram.formatTime(oldBest)})` : 'First solve!')
-      : `Best ${Nonogram.formatTime(oldBest)}`;
-    const buttons = document.createElement('div');
-    buttons.className = 'result-buttons';
-    const next = document.createElement('button');
-    next.type = 'button';
-    next.className = 'btn';
-    next.textContent = 'Next puzzle';
-    next.addEventListener('click', nextPuzzle);
-    const view = document.createElement('button');
-    view.type = 'button';
-    view.className = 'btn ghost';
-    view.textContent = 'View picture';
-    view.addEventListener('click', () => { resultEl.hidden = true; });
-    buttons.append(next, view);
-    resultEl.append(h, thumbnail(), p, q, buttons);
-    resultEl.hidden = false;
-    next.focus({ preventScroll: true });
+  function showCard(secs, best, newBest, streak) {
+    const lines = [];
+    if (!puzzle.random) lines.push(puzzle.name);
+    lines.push(`Time ${Gamebox.formatTime(secs)}`);
+    if (assisted) lines.push('Solved with help, so no best time.');
+    else if (best != null && !newBest && best < secs) lines.push(`Best ${Gamebox.formatTime(best)}`);
+    if (puzzle.daily && streak) lines.push(`Daily streak: ${streak} ${streak === 1 ? 'day' : 'days'}`);
+    const content = document.createElement('div');
+    content.appendChild(thumbnail(puzzle));
+    hideResult = Gamebox.showResult(els.result, {
+      title: 'Solved!',
+      lines,
+      newBest,
+      content,
+      share: puzzle.daily ? shareText(secs, streak) : undefined,
+      actions: [
+        puzzle.daily
+          ? { label: 'Play practice', primary: true, onClick: () => setMode('practice') }
+          : { label: 'Next puzzle', primary: true, onClick: nextPuzzle },
+        { label: 'View picture', onClick: () => hideResult() },
+      ],
+    });
+    setStatus(puzzle.daily ? 'A new daily picture arrives tomorrow. Practice is unlimited.' : '');
   }
 
   // ---- choosing puzzles
 
-  function load(size, choice) {
+  /** Show puzzle p with a saved board (or a blank one). */
+  function open(p, saved) {
+    puzzle = p;
+    n = p.rows.length;
+    solution = Nonogram.parse(p.rows);
+    ({ rows: rowClues, cols: colClues } = Nonogram.clues(solution));
+    const ok = saved && saved.cells && saved.cells.length === n * n;
+    board = ok ? decode(saved.cells) : solution.map((row) => row.map(() => 0));
+    history = ok && saved.history ? saved.history.filter((s) => s.length === n * n).map((s) => decode(s)) : [];
+    assisted = !!(ok && saved.assisted);
+    solved = false;
+    wrong = new Set();
+    lastCell = null;
+    cursor = null;
+    hover = null;
+    markMode = false;
+    hideResult();
+    setStatus('');
+    timer.reset(ok ? saved.elapsed || 0 : 0);
+    buildBoard();
+    render();
+    renderHeader();
+  }
+
+  function load(size, choice, forceNew = false) {
     n = size;
     els.size.value = String(n);
-    clearInterval(timerId);
-    let saved = null;
     if (choice === 'random') {
-      const grid = Nonogram.randomPuzzle(n);
-      puzzle = { id: `random-${n}`, name: `Random ${n}×${n}`, random: true, rows: grid.map((row) => row.map((v) => (v ? '#' : '.')).join('')) };
+      const saved = progress.random;
+      if (!forceNew && saved && saved.n === size && saved.rows) {
+        open({ id: `random-${n}`, rows: saved.rows, random: true }, saved);
+      } else {
+        const rows = toRows(Nonogram.randomPuzzle(n));
+        progress.random = null;
+        open({ id: `random-${n}`, rows, random: true }, null);
+      }
     } else {
       const list = bySize(n);
       const i = Math.max(0, Math.min(list.length - 1, Number(choice) || 0));
       choice = String(i);
-      puzzle = { ...list[i], id: `${n}-${slug(list[i].name)}`, random: false };
-      saved = store.boards[puzzle.id] || null;
+      const p = { ...list[i], id: idOf(list[i]), random: false, index: i };
+      open(p, progress.boards[p.id] || null);
     }
     fillPuzzleSelect(choice);
-    store.last = { size: n, puzzle: choice };
-    saveStore();
+    progress.last = { size: n, puzzle: choice };
+    saveProgress();
+  }
 
-    solution = Nonogram.parse(puzzle.rows);
-    ({ rows: rowClues, cols: colClues } = Nonogram.clues(solution));
-    board = saved && saved.cells.length === n * n ? decode(saved.cells) : solution.map((row) => row.map(() => 0));
-    history = [];
-    solved = false;
-    lastCell = null;
-    cursor = null;
-    hover = null;
-    els.status.textContent = '';
-    startTime = Date.now() - (saved ? saved.elapsed || 0 : 0);
-    tick();
-    timerId = setInterval(tick, 1000);
-    showBest();
-    buildBoard();
-    render();
+  /** Leaving a started random picture loses it (built-in boards are kept). */
+  async function confirmLeave() {
+    if (!puzzle || !puzzle.random || puzzle.daily || !started()) return true;
+    return Gamebox.confirm({ title: 'Start a new game?', message: 'Your current picture will be lost.', ok: 'New game' });
+  }
+
+  async function choose(size, choice) {
+    if (!(await confirmLeave())) {
+      els.size.value = String(n);
+      els.puzzle.value = puzzle.random ? 'random' : String(puzzle.index);
+      return;
+    }
+    saveBoard();
+    load(size, choice, true);
   }
 
   function nextPuzzle() {
     if (puzzle.random) {
-      load(n, 'random');
+      load(n, 'random', true);
       return;
     }
-    const i = Number(els.puzzle.value);
-    if (i + 1 < bySize(n).length) {
-      load(n, String(i + 1));
+    const i = puzzle.index;
+    if (i + 1 < bySize(n).length) load(n, String(i + 1));
+    else load(SIZES[(SIZES.indexOf(n) + 1) % SIZES.length], '0');
+  }
+
+  function loadDaily() {
+    const key = Gamebox.today();
+    const rows = toRows(Nonogram.daily(Gamebox.rng(Gamebox.dailySeed('nonogram', key))));
+    const saved = store.get('daily');
+    const mine = saved && saved.key === key ? saved : null;
+    open({ id: 'daily', rows, random: true, daily: true, key }, mine);
+    if (mine && mine.solved) {
+      // Solved earlier today: show the picture and the card again.
+      solved = true;
+      render();
+      els.board.classList.add('reveal');
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          cellEls[r][c].style.setProperty('--pic', solution[r][c] ? colourOf(puzzle, r, c) : 'transparent');
+          cellEls[r][c].style.setProperty('--delay', '0ms');
+        }
+      }
+      const today = Gamebox.dailyToday();
+      const secs = today && today.value != null ? today.value : Math.floor(timer.seconds());
+      showCard(secs, Gamebox.best('daily'), false, Gamebox.currentDailyStreak(Gamebox.loadStats()));
     } else {
-      load(SIZES[(SIZES.indexOf(n) + 1) % SIZES.length], '0');
+      setStatus(mine && mine.history && mine.history.length
+        ? 'Welcome back. Your daily picture is as you left it.'
+        : 'Today’s picture is the same for everyone. Good luck!');
+      if (!mine) saveBoard();
     }
+  }
+
+  function loadPractice() {
+    const last = progress.last;
+    if (last && SIZES.includes(last.size)) load(last.size, last.puzzle === 'random' ? 'random' : last.puzzle);
+    else load(5, '0');
+  }
+
+  function setMode(m) {
+    if (puzzle && mode !== m) saveBoard();
+    mode = m;
+    store.set('mode', m);
+    els.tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.mode === m)));
+    els.sizeLabel.hidden = m === 'daily';
+    els.puzzleLabel.hidden = m === 'daily';
+    if (m === 'daily') loadDaily(); else loadPractice();
+  }
+
+  // ---- gallery of solved pictures
+
+  function showGallery() {
+    const body = document.createElement('div');
+    body.className = 'gallery';
+    let close = () => {};
+    for (const size of SIZES) {
+      const list = bySize(size);
+      const h = document.createElement('h3');
+      h.textContent = `${size}×${size} · ${list.filter((p) => progress.solved[idOf(p)]).length}/${list.length}`;
+      const grid = document.createElement('div');
+      grid.className = 'gallery-grid';
+      list.forEach((p, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'gallery-item';
+        const done = progress.solved[idOf(p)];
+        if (done) b.appendChild(thumbnail({ ...p, random: false }, 56));
+        else b.textContent = '?';
+        b.title = done ? p.name : `Puzzle ${i + 1}`;
+        b.setAttribute('aria-label', done ? `${p.name} (${size}×${size})` : `Puzzle ${i + 1} (${size}×${size}), not solved yet`);
+        b.addEventListener('click', async () => {
+          close();
+          if (!(await confirmLeave())) return;
+          saveBoard();
+          if (mode !== 'practice') {
+            mode = 'practice';
+            store.set('mode', mode);
+            els.tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.mode === mode)));
+            els.sizeLabel.hidden = false;
+            els.puzzleLabel.hidden = false;
+          }
+          load(size, String(i));
+        });
+        grid.appendChild(b);
+      });
+      body.append(h, grid);
+    }
+    close = Gamebox.modal('Gallery', body, [{ label: 'Close', primary: true }]);
   }
 
   els.size.addEventListener('change', () => {
     const size = Number(els.size.value);
     // Open the first unsolved puzzle of the new size.
     const list = bySize(size);
-    const i = list.findIndex((p) => !store.solved[`${size}-${slug(p.name)}`]);
-    load(size, String(i < 0 ? 0 : i));
+    const i = list.findIndex((p) => !progress.solved[idOf(p)]);
+    choose(size, String(i < 0 ? 0 : i));
   });
-  els.puzzle.addEventListener('change', () => load(n, els.puzzle.value));
+  els.puzzle.addEventListener('change', () => choose(n, els.puzzle.value));
   els.undo.addEventListener('click', undo);
   els.mark.addEventListener('click', toggleMark);
   els.restart.addEventListener('click', restart);
+  els.check.addEventListener('click', check);
+  els.hint.addEventListener('click', hint);
+  els.gallery.addEventListener('click', showGallery);
+  els.tabs.forEach((t) => t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); }));
   window.addEventListener('resize', layout);
   window.addEventListener('pagehide', saveBoard);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { saveBoard(); return; }
+    // Midnight rollover: a finished or untouched daily moves on to today's.
+    if (mode === 'daily' && puzzle && puzzle.daily && puzzle.key !== Gamebox.today() && !started()) loadDaily();
+  });
 
-  // Start with ?size=10&puzzle=3 (1-based, or "random") if given, else where the player left off.
-  const params = new URLSearchParams(location.search);
-  const qSize = Number(params.get('size'));
-  const qPuzzle = params.get('puzzle');
-  const last = store.last;
-  if (SIZES.includes(qSize)) load(qSize, qPuzzle === 'random' ? 'random' : String(Math.max(0, (Number(qPuzzle) || 1) - 1)));
-  else if (last && SIZES.includes(last.size)) load(last.size, last.puzzle === 'random' ? 'random' : last.puzzle);
-  else load(5, '0');
+  // ?mode=daily opens the daily; ?size=10&puzzle=3 (1-based, or "random") a practice
+  // picture; otherwise the last used mode.
+  const qMode = Gamebox.param('mode');
+  const qSize = Number(Gamebox.param('size'));
+  const qPuzzle = Gamebox.param('puzzle');
+  if (qMode !== 'daily' && SIZES.includes(qSize)) {
+    progress.last = { size: qSize, puzzle: qPuzzle === 'random' ? 'random' : String(Math.max(0, (Number(qPuzzle) || 1) - 1)) };
+    setMode('practice');
+  } else {
+    setMode(qMode === 'daily' || qMode === 'practice' ? qMode : store.get('mode') === 'practice' ? 'practice' : 'daily');
+  }
 })();

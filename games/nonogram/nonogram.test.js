@@ -108,12 +108,6 @@ test('dragLine follows the locked axis in either direction', () => {
   assert.deepStrictEqual(N.dragLine(3, 2, 1, 2, 'col'), [[3, 2], [2, 2], [1, 2]]);
 });
 
-test('formatTime gives m:ss', () => {
-  assert.strictEqual(N.formatTime(0), '0:00');
-  assert.strictEqual(N.formatTime(65 * 1000 + 300), '1:05');
-  assert.strictEqual(N.formatTime(600 * 1000), '10:00');
-});
-
 test('there are at least 8 built-in puzzles of each size, all well formed', () => {
   for (const n of [5, 10, 15]) {
     const list = PUZZLES.filter((p) => p.rows.length === n);
@@ -154,5 +148,52 @@ test('random puzzles are solvable by line logic and fairly dense', () => {
       const density = g.flat().reduce((a, b) => a + b, 0) / (n * n);
       assert.ok(density > 0.3 && density < 0.8, `density ${density}`);
     }
+  }
+});
+
+const Gamebox = require('../shared/gamebox.js');
+
+test('daily picture is the same for a date, 10×10 and line-solvable', () => {
+  const make = (key) => N.daily(Gamebox.rng(Gamebox.dailySeed('nonogram', key)));
+  const a = make('2026-12-18');
+  assert.deepStrictEqual(a, make('2026-12-18'));
+  assert.strictEqual(a.length, 10);
+  assert.ok(N.isLineSolvable(a));
+  assert.notDeepStrictEqual(make('2026-12-19'), a);
+  for (let d = 1; d <= 28; d++) assert.ok(make(`2027-02-${String(d).padStart(2, '0')}`), `day ${d}`);
+});
+
+test('mistakes finds wrong fills and wrong crosses only', () => {
+  const sol = N.parse(['#.', '.#']);
+  const board = [[N.CROSS, N.FILLED], [0, N.CROSS]];
+  assert.deepStrictEqual(N.mistakes(board, sol), [[0, 0], [0, 1], [1, 1]]);
+  assert.deepStrictEqual(N.mistakes([[1, 0], [0, 0]], sol), []);
+});
+
+test('hint fixes a wrong cell first, then gives a line deduction', () => {
+  const sol = N.parse(['#####', '#...#', '#...#', '#...#', '#####']);
+  const blank = sol.map((row) => row.map(() => 0));
+  const h = N.hint(blank, sol);
+  assert.strictEqual(h.kind, 'line');
+  assert.strictEqual(h.v, N.FILLED, 'a full row clue fills the cell');
+  assert.strictEqual(sol[h.r][h.c], 1);
+
+  const bad = blank.map((row) => row.slice());
+  bad[2][2] = N.FILLED;
+  assert.deepStrictEqual(N.hint(bad, sol), { r: 2, c: 2, v: N.CROSS, kind: 'wrong' });
+});
+
+test('repeated hints solve every built-in puzzle', () => {
+  for (const p of PUZZLES) {
+    const sol = N.parse(p.rows);
+    const board = sol.map((row) => row.map(() => 0));
+    const { rows, cols } = N.clues(sol);
+    for (let k = 0; k < sol.length * sol.length && !N.isSolved(board, rows, cols); k++) {
+      const h = N.hint(board, sol);
+      assert.ok(h, p.name);
+      assert.notStrictEqual(h.kind, 'wrong');
+      board[h.r][h.c] = h.v;
+    }
+    assert.ok(N.isSolved(board, rows, cols), p.name);
   }
 });

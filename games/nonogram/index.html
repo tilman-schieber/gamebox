@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Nonogram</title>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
   <link rel="stylesheet" href="../shared/theme.css">
   <link rel="stylesheet" href="../shared/base.css">
   <link rel="stylesheet" href="style.css">
@@ -20,34 +21,44 @@
     </header>
 
     <div class="controls">
-      <label>Size
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="true">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="false">Practice</button>
+      </div>
+      <label id="size-label">Size
         <select id="size">
           <option value="5">5 × 5</option>
           <option value="10">10 × 10</option>
           <option value="15">15 × 15</option>
         </select>
       </label>
-      <label>Puzzle
+      <label id="puzzle-label"><span>Puzzle <span class="solved-count" id="solved-count"></span></span>
         <select id="puzzle"></select>
       </label>
+      <button id="gallery" class="btn ghost" type="button" title="Pictures you have solved">Gallery</button>
     </div>
 
-    <div class="game-bar">
-      <span id="timer" class="timer" aria-label="Time">0:00</span>
-      <span id="best" class="best"></span>
+    <div class="stats">
+      <p class="stat name" id="name">Daily</p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
     </div>
-    <div class="board-wrap">
+
+    <div class="board-wrap" id="board-wrap">
       <div id="board" class="board"></div>
+      <div id="result" class="result-card" role="status" hidden></div>
     </div>
     <div class="tools">
-      <button id="undo" class="btn ghost" type="button" title="Undo (Ctrl+Z or U)">Undo</button>
+      <button id="undo" class="btn ghost" type="button" title="Undo (U or Ctrl+Z)">Undo</button>
       <button id="mark" class="btn ghost" type="button" aria-pressed="false" title="Mark empty cells with a cross (M)">× Mark</button>
       <button id="restart" class="btn ghost" type="button" title="Clear the board">Clear</button>
+      <button id="check" class="btn ghost" type="button" title="Mark wrong cells (no best time)">Check</button>
+      <button id="hint" class="btn ghost" type="button" title="Fill or cross one cell and explain why (H, no best time)">Hint</button>
     </div>
     <p id="status" class="status" aria-live="polite"></p>
     <p class="help">Fill cells so each row and column matches its numbers: runs of filled cells, in order.
       Click or tap to fill, right-click or use <strong>× Mark</strong> (<kbd>M</kbd>) to mark a cell as empty.
-      Drag to paint a line. <kbd>U</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes; on the board, arrow keys move,
+      Drag to paint a line. <kbd>U</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>H</kbd> gives a hint (no best time); on the board, arrow keys move,
       <kbd>Space</kbd> fills and <kbd>X</kbd> marks.</p>
   </main>
 
