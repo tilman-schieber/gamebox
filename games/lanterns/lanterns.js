@@ -20,10 +20,12 @@
 
   // Difficulty: board size and how much logic the solve may take.
   // depth 0: direct rules only; depth 1: also "if a lantern went here, it would break".
+  // rounds / steps: the least depth-1 work a puzzle must need (see grade()), zeros:
+  // the most 0 walls; the generator keeps the best of `tries` puzzles if none fits.
   const LEVELS = {
-    easy: { n: 7, depth: 0, walls: 0.2 },
-    medium: { n: 10, depth: 1, walls: 0.2 },
-    hard: { n: 14, depth: 1, walls: 0.21 },
+    easy: { n: 7, depth: 0, walls: 0.2, rounds: 0, steps: 0, tries: 1 },
+    medium: { n: 10, depth: 1, walls: 0.2, rounds: 1, steps: 2, zeros: 3, tries: 6 },
+    hard: { n: 14, depth: 1, walls: 0.21, rounds: 2, steps: 12, zeros: 4, tries: 6 },
   };
   const DAILY_LEVEL = 'medium';
 
@@ -178,6 +180,7 @@
       changed = false;
       for (const w of geo.numbered) {
         const want = geo.cells[w];
+        if (want < 0) continue; // a number the generator has just taken away
         let lamps = 0;
         let open = 0;
         for (const j of geo.adj[w]) {
@@ -287,8 +290,7 @@
   }
 
   /** True if logic up to `depth` solves the puzzle with no guessing. */
-  function solvableBy(puzzle, depth) {
-    const geo = geometry(puzzle.n, puzzle.cells);
+  function solvableBy(puzzle, depth, geo = geometry(puzzle.n, puzzle.cells)) {
     const s = deduce(geo, newState(geo), depth);
     return !!s && complete(geo, s);
   }
@@ -341,38 +343,121 @@
   }
 
   /**
+   * How much depth-1 logic a puzzle needs, or null if logic up to depth 1
+   * cannot solve it. Each time the direct rules get stuck:
+   *   steps counts one probe ("a lantern here would break", or "no lantern
+   *   here would break") applied before the direct rules go on;
+   *   rounds counts the stalls when every probe found at once is applied.
+   * So steps is how often the player must reason a step deeper, rounds how
+   * many layers of such reasoning stack on each other. Counting stops at
+   * `enough` ({ rounds, steps }), when given, to save time.
+   */
+  function grade(puzzle, enough = { rounds: Infinity, steps: Infinity }) {
+    const geo = geometry(puzzle.n, puzzle.cells);
+    const probe = (s, i) => {
+      const a = copyState(s);
+      if (!setLamp(geo, a, i) || !propagate(geo, a)) return NOLAMP;
+      const b = copyState(s);
+      b.st[i] = NOLAMP;
+      return propagate(geo, b) ? UNKNOWN : LAMP;
+    };
+    const apply = (s, i, v) => (v === LAMP ? setLamp(geo, s, i) : ((s.st[i] = NOLAMP), true));
+    // Steps: one probe at a time.
+    let s = newState(geo);
+    if (!propagate(geo, s)) return null;
+    let steps = 0;
+    while (steps < enough.steps && !complete(geo, s)) {
+      let done = false;
+      for (const i of geo.whites) {
+        if (s.st[i] !== UNKNOWN) continue;
+        const v = probe(s, i);
+        if (v === UNKNOWN) continue;
+        if (!apply(s, i, v) || !propagate(geo, s)) return null;
+        steps++;
+        done = true;
+        break;
+      }
+      if (!done) return null;
+    }
+    // Rounds: every probe of a stall at once.
+    s = newState(geo);
+    propagate(geo, s);
+    let rounds = 0;
+    while (rounds < enough.rounds && !complete(geo, s)) {
+      const found = [];
+      for (const i of geo.whites) {
+        if (s.st[i] !== UNKNOWN) continue;
+        const v = probe(s, i);
+        if (v !== UNKNOWN) found.push([i, v]);
+      }
+      for (const [i, v] of found) if (s.st[i] === UNKNOWN && !apply(s, i, v)) return null;
+      if (!propagate(geo, s)) return null;
+      rounds++;
+    }
+    return { rounds, steps };
+  }
+
+  /**
+   * One candidate puzzle (cells only), or null if this wall and lantern layout
+   * has no logical solve. Numbers are removed one by one as long as logic up
+   * to `depth` still solves the board, so the solution is unique. The 0s go
+   * first: they are the cheapest clues, and a board full of them is dull.
+   */
+  function candidate(n, level, depth, walls, rand) {
+    const cells = wallPattern(n, walls, rand);
+    const geo = geometry(n, cells);
+    const lamps = placeLanterns(geo, rand);
+    for (let i = 0; i < n * n; i++) {
+      if (!isWall(cells[i]) || !geo.adj[i].length) continue;
+      cells[i] = geo.adj[i].filter((j) => lamps[j]).length;
+    }
+    const puzzle = { n, level, cells };
+    // Taking numbers away keeps the walls, so one geometry serves every check.
+    const numbered = geometry(n, cells);
+    if (!solvableBy(puzzle, depth, numbered)) return null;
+    const order = shuffle(numbered.numbered.slice(), rand);
+    const zeros = order.filter((w) => cells[w] === 0);
+    for (const w of zeros.concat(order.filter((w) => cells[w] !== 0))) {
+      const v = cells[w];
+      cells[w] = WALL;
+      if (!solvableBy(puzzle, depth, numbered)) cells[w] = v;
+    }
+    return puzzle;
+  }
+
+  /**
    * A new puzzle: { n, level, cells, solution } where solution[i] is true for
-   * the lanterns. Numbers are removed one by one as long as logic up to the
-   * level's depth still solves the board, so the solution is unique.
+   * the lanterns. Takes the first candidate that needs the level's depth-1
+   * work and has few 0s (see LEVELS), else the best of `tries` candidates.
    */
   function generate(level, seed) {
     const L = LEVELS[level] || LEVELS.medium;
     const rand = rng(seed);
     const n = L.n;
-    for (let attempt = 0; attempt < 200; attempt++) {
+    let best = null;
+    let bestScore = -1;
+    let found = 0;
+    for (let attempt = 0; attempt < 200 && found < L.tries; attempt++) {
       // Wide open boards often have no logical solve; add walls if tries keep failing.
-      const cells = wallPattern(n, L.walls + Math.floor(attempt / 10) * 0.01, rand);
-      let geo = geometry(n, cells);
-      const lamps = placeLanterns(geo, rand);
-      for (let i = 0; i < n * n; i++) {
-        if (!isWall(cells[i]) || !geo.adj[i].length) continue;
-        cells[i] = geo.adj[i].filter((j) => lamps[j]).length;
-      }
-      const puzzle = { n, level, cells };
-      if (!solvableBy(puzzle, L.depth)) continue;
-      for (const w of shuffle(geometry(n, cells).numbered, rand)) {
-        const v = cells[w];
-        cells[w] = WALL;
-        if (!solvableBy(puzzle, L.depth)) cells[w] = v;
-      }
-      geo = geometry(n, cells);
-      // The logic solve lands on the one solution; read it back.
-      const s = deduce(geo, newState(geo), L.depth);
-      const solution = new Array(n * n).fill(false);
-      for (const i of geo.whites) solution[i] = s.st[i] === LAMP;
-      return { n, level, cells: cells.slice(), solution };
+      const puzzle = candidate(n, level, L.depth, L.walls + Math.floor(attempt / 10) * 0.01, rand);
+      if (!puzzle) continue;
+      found++;
+      if (L.depth < 1) { best = puzzle; break; }
+      const g = grade(puzzle, L);
+      const zeros = puzzle.cells.filter((v) => v === 0).length;
+      if (!g) continue;
+      const score = Math.min(g.rounds, L.rounds) * 1000 + Math.min(g.steps, L.steps) * 10 - Math.max(0, zeros - L.zeros) * 5;
+      if (score > bestScore) { best = puzzle; bestScore = score; }
+      if (g.rounds >= L.rounds && g.steps >= L.steps && zeros <= L.zeros) break;
     }
-    throw new Error('lanterns: no puzzle found');
+    if (!best) throw new Error('lanterns: no puzzle found');
+    const { cells } = best;
+    const geo = geometry(n, cells);
+    // The logic solve lands on the one solution; read it back.
+    const s = deduce(geo, newState(geo), L.depth);
+    const solution = new Array(n * n).fill(false);
+    for (const i of geo.whites) solution[i] = s.st[i] === LAMP;
+    return { n, level, cells: cells.slice(), solution };
   }
 
   // ---------------------------------------------------------------- moves and hints
@@ -424,9 +509,27 @@
     return marks.map((m, i) => (isWall(puzzle.cells[i]) || ![EMPTY, LANTERN, DOT].includes(m) ? EMPTY : m));
   }
 
+  /**
+   * Saved undo steps that are safe to replay, or null if any is broken. A step
+   * is { i, prev } for one cell, or { marks } for a whole board (Restart).
+   */
+  function validHistory(puzzle, history) {
+    if (!Array.isArray(history)) return null;
+    const total = puzzle.cells.length;
+    const ok = history.every((h) => {
+      if (!h || typeof h !== 'object') return false;
+      if ('marks' in h) {
+        const m = validMarks(puzzle, h.marks);
+        return !!m && m.every((v, i) => v === h.marks[i]);
+      }
+      return Number.isInteger(h.i) && h.i >= 0 && h.i < total && !isWall(puzzle.cells[h.i]) && [EMPTY, LANTERN, DOT].includes(h.prev);
+    });
+    return ok ? history.map((h) => ('marks' in h ? { marks: h.marks.slice() } : { i: h.i, prev: h.prev })) : null;
+  }
+
   const Lanterns = {
     WHITE, WALL, EMPTY, LANTERN, DOT, LEVELS, DAILY_LEVEL,
-    rng, geometry, check, solve, solvableBy, generate, cycle, hint, validPuzzle, validMarks,
+    rng, geometry, check, solve, solvableBy, grade, generate, cycle, hint, validPuzzle, validMarks, validHistory,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -474,8 +577,9 @@
   // game: { puzzle, marks, moves, status: 'playing' | 'won' }
   let game = null;
   let geo = null;
-  let history = [];      // undo steps: { i, prev }
+  let history = [];      // undo steps: { i, prev } for one cell, { marks } for Restart
   let hints = 0;
+  let pendingHint = null; // a hint shown but not applied yet: { i, mark, fix }
   let cellEls = [];
   let focus = 0;
   let dotMode = false;
@@ -500,6 +604,11 @@
     const g = { puzzle, marks, moves: Number(s.moves) || 0, status: 'playing' };
     if (check(puzzle, marks).solved) g.status = 'won';
     return g;
+  }
+
+  /** The saved undo steps, or none if any of them is broken (the board itself still loads). */
+  function historyFromSave(s, g) {
+    return validHistory(g.puzzle, s.history) || [];
   }
 
   function started() {
@@ -594,6 +703,7 @@
         cell.classList.toggle('dot', m === DOT);
         cell.classList.toggle('clash', r.conflicts.has(i));
       }
+      cell.classList.toggle('hint-target', !!pendingHint && pendingHint.i === i);
       cell.setAttribute('aria-label', cellLabel(i, r));
     }
     els.dark.textContent = r.unlit;
@@ -609,6 +719,7 @@
     els.undo.disabled = !playing || !history.length;
     els.hint.disabled = !playing;
     els.restart.disabled = !playing || game.marks.every((m) => m === EMPTY);
+    els.status.classList.toggle('hinting', !!pendingHint);
     return r;
   }
 
@@ -637,7 +748,8 @@
     game.marks[i] = next;
     game.moves++;
     history.push({ i, prev });
-    if (!hinted) setStatus('');
+    pendingHint = null;
+    setStatus('');
     const r = render();
     if (r.solved) { finish(); return; }
     if (!hinted) {
@@ -656,41 +768,58 @@
   function undo() {
     if (game.status !== 'playing' || !history.length) return;
     const step = history.pop();
-    game.marks = game.marks.slice();
-    game.marks[step.i] = step.prev;
+    if (step.marks) {
+      game.marks = step.marks.slice();
+    } else {
+      game.marks = game.marks.slice();
+      game.marks[step.i] = step.prev;
+    }
+    pendingHint = null;
     setStatus('');
     Gamebox.sound('move');
     render();
     persist();
   }
 
-  async function restart() {
+  /** Clear the board as one undoable step; the clock keeps running. */
+  function restart() {
     if (game.status !== 'playing' || game.marks.every((m) => m === EMPTY)) return;
-    const ok = await Gamebox.confirm({ title: 'Clear the board?', message: 'All lanterns and dots are removed. The clock keeps running.', ok: 'Clear' });
-    if (!ok) return;
+    history.push({ marks: game.marks.slice() });
     game.marks = game.marks.map(() => EMPTY);
-    history = [];
-    setStatus('');
+    game.moves++;
+    pendingHint = null;
+    setStatus('Board cleared. Undo brings it back.');
     Gamebox.sound('clear');
     render();
     persist();
   }
 
+  /**
+   * Two steps: the first press marks the cell and says why; pressing Hint
+   * again makes the move. Only an applied hint counts against a best time.
+   */
   function giveHint() {
     if (game.status !== 'playing') return;
+    if (pendingHint) {
+      const h = pendingHint;
+      hints++;
+      const cell = cellEls[h.i];
+      cell.classList.remove('hinted');
+      void cell.offsetWidth;
+      cell.classList.add('hinted');
+      Gamebox.sound('pop');
+      mark(h.i, h.mark, { hinted: true });
+      return;
+    }
     const h = hint(game.puzzle, game.marks);
     if (!h) return;
-    hints++;
+    pendingHint = h;
     if (focus !== h.i) setFocus(h.i, false);
-    const cell = cellEls[h.i];
-    cell.classList.remove('hinted');
-    void cell.offsetWidth;
-    cell.classList.add('hinted');
-    setStatus(h.fix
-      ? (h.mark === EMPTY ? 'That lantern does not belong there.' : 'A lantern belongs under that dot.')
-      : 'This cell needs a lantern.');
-    Gamebox.sound('pop');
-    mark(h.i, h.mark, { hinted: true });
+    setStatus(`${h.fix
+      ? (h.mark === EMPTY ? 'This lantern does not belong here.' : 'A lantern belongs under this dot.')
+      : 'This cell needs a lantern.'} Press Hint again to ${h.mark === EMPTY ? 'remove it' : 'place it'}.`);
+    Gamebox.sound('tap');
+    render();
   }
 
   // ---------- the end
@@ -752,6 +881,7 @@
     game = g;
     history = h;
     hints = usedHints;
+    pendingHint = null;
     timer.reset(secs);
     setStatus('');
     build();
@@ -791,7 +921,7 @@
     const saved = store.get('daily');
     const g = saved && saved.date === today && fromSave(saved);
     if (g) {
-      load(g, Array.isArray(saved.history) ? saved.history : [], saved.secs || 0, saved.hints || 0);
+      load(g, historyFromSave(saved, g), saved.secs || 0, saved.hints || 0);
       if (g.status === 'won') showEnd(null);
       return;
     }
@@ -804,7 +934,7 @@
     const g = saved && fromSave(saved);
     if (g && g.status === 'playing') {
       els.level.value = g.puzzle.level;
-      load(g, Array.isArray(saved.history) ? saved.history : [], saved.secs || 0, saved.hints || 0);
+      load(g, historyFromSave(saved, g), saved.secs || 0, saved.hints || 0);
       return;
     }
     load(fresh(generate(els.level.value, randomSeed())));

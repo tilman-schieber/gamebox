@@ -34,12 +34,13 @@
   -webkit-touch-callout: none;
 }
 
+/* Night: dark cells lean cool so the warm lit cells stand out; walls are deeper still. */
 :root[data-theme="dark"] .board {
-  --cell: #383530;
-  --wall: #0d0c0b;
-  --lit: #4d3c1c;
-  --beam: rgb(255 180 60 / 0.38);
-  --gridline: #201f1c;
+  --cell: #34323a;
+  --wall: #121115;
+  --lit: #6e4f1c;
+  --beam: rgb(255 196 90 / 0.5);
+  --gridline: #1c1b20;
 }
 
 .cell {
@@ -162,6 +163,13 @@
 
 /* ---------- hint and win ---------- */
 
+/* A hint waiting for a second press: a pulsing ring on its cell. */
+.cell.hint-target { box-shadow: inset 0 0 0 3px var(--focus); animation: hint-pulse 1.4s ease-in-out infinite; z-index: 1; }
+
+@keyframes hint-pulse {
+  50% { box-shadow: inset 0 0 0 5px var(--focus); }
+}
+
 .cell.hinted { animation: hinted 1.2s ease-out; z-index: 1; }
 
 @keyframes hinted {
@@ -191,7 +199,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cell, .cell::before, .lantern, .num, .cell.numbered::after { transition: none; }
-  .cell.clash .lantern, .cell.hinted, .board.won .cell.has-lantern .lantern { animation: none; }
+  .cell.clash .lantern, .cell.hinted, .cell.hint-target, .board.won .cell.has-lantern .lantern { animation: none; }
 }
 
 /* Phones: the board takes the full width (a 14 x 14 cell is then about 26px). */

@@ -115,6 +115,31 @@ test('generated puzzles have one solution, solvable by logic for their level', (
   }
 });
 
+test('grade counts the depth-1 work; harder levels need more of it and few 0s', () => {
+  // Easy puzzles need none.
+  for (let seed = 1; seed <= 5; seed++) assert.deepStrictEqual(L.grade(L.generate('easy', seed)), { rounds: 0, steps: 0 });
+  // An open board with no numbers cannot be solved by logic.
+  assert.strictEqual(L.grade({ n: 3, level: 'easy', cells: new Array(9).fill(o) }), null);
+  let hardSteps = 0;
+  let medSteps = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const m = L.generate('medium', seed * 31);
+    const h = L.generate('hard', seed * 31);
+    const gm = L.grade(m);
+    const gh = L.grade(h);
+    assert.ok(gm.rounds >= 1 && gm.steps >= 1, `medium ${seed} needs depth 1`);
+    assert.ok(gh.rounds >= 1, `hard ${seed} needs depth 1`);
+    medSteps += gm.steps;
+    hardSteps += gh.steps;
+    assert.ok(m.cells.filter((v) => v === 0).length <= L.LEVELS.medium.zeros + 2);
+  }
+  assert.ok(hardSteps > medSteps * 1.5, `${hardSteps} vs ${medSteps}`);
+  // Counting stops once enough is found.
+  const p = L.generate('hard', 77);
+  const g = L.grade(p, { rounds: 1, steps: 3 });
+  assert.ok(g.rounds <= 1 && g.steps <= 3);
+});
+
 test('generation is quick', () => {
   const t0 = Date.now();
   for (let s = 0; s < 5; s++) L.generate('hard', 500 + s);
@@ -158,4 +183,22 @@ test('validPuzzle and validMarks accept saves and reject junk', () => {
   const marks = L.validMarks(p, p.cells.map((v) => (v === o ? DOT : LANTERN)));
   assert.ok(marks.every((m, i) => (p.cells[i] === o ? m === DOT : m === EMPTY)));
   assert.strictEqual(L.validMarks(p, [1, 2]), null);
+});
+
+test('validHistory keeps sound undo steps and rejects broken ones', () => {
+  const p = L.generate('easy', 7);
+  const white = p.cells.findIndex((v) => v === o);
+  const wall = p.cells.findIndex((v) => v !== o);
+  const board = p.cells.map(() => EMPTY);
+  board[white] = LANTERN;
+  const good = [{ i: white, prev: EMPTY }, { marks: board }, { i: white, prev: DOT }];
+  assert.deepStrictEqual(L.validHistory(p, good), good);
+  assert.deepStrictEqual(L.validHistory(p, []), []);
+  for (const bad of [
+    null, 'x', [null], [{}], [{ i: -1, prev: EMPTY }], [{ i: p.cells.length, prev: EMPTY }],
+    [{ i: wall, prev: EMPTY }], [{ i: white, prev: 7 }], [{ i: '3', prev: EMPTY }],
+    [{ marks: [1, 2] }], [{ marks: p.cells.map(() => 5) }], [{ marks: p.cells.map(() => LANTERN) }],
+  ]) {
+    assert.strictEqual(L.validHistory(p, bad), null, JSON.stringify(bad));
+  }
 });
