@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lanterns</title>
+  <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Shared gradients for every lantern on the board. -->
+  <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="lt-glow">
+        <stop offset="0" stop-color="#ffd36b" stop-opacity="0.85"/>
+        <stop offset="0.55" stop-color="#ffb43d" stop-opacity="0.35"/>
+        <stop offset="1" stop-color="#ff9a1f" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="lt-body" cx="0.42" cy="0.38" r="0.7">
+        <stop offset="0" stop-color="#fff2b0"/>
+        <stop offset="0.35" stop-color="#ffc13b"/>
+        <stop offset="1" stop-color="#e2571c"/>
+      </radialGradient>
+      <radialGradient id="lt-body-bad" cx="0.42" cy="0.38" r="0.7">
+        <stop offset="0" stop-color="#ffd0c8"/>
+        <stop offset="0.4" stop-color="#ff5a4a"/>
+        <stop offset="1" stop-color="#a3131a"/>
+      </radialGradient>
+    </defs>
+  </svg>
+
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Lanterns</h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="true">Practice</button>
+      </div>
+      <label id="level-label">Difficulty
+        <select id="level">
+          <option value="easy">Easy · 7 × 7</option>
+          <option value="medium" selected>Medium · 10 × 10</option>
+          <option value="hard">Hard · 14 × 14</option>
+        </select>
+      </label>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <div class="stats">
+      <p class="stat name" id="name">Practice</p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat">Dark <strong id="dark">0</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+    </div>
+
+    <div class="board-wrap">
+      <div id="board" class="board" role="grid" aria-label="Lanterns board"></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+
+    <div class="actions">
+      <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
+      <button id="restart" class="btn ghost" type="button">Restart</button>
+      <button id="hint" class="btn ghost" type="button">Hint</button>
+      <button id="dot-mode" class="btn ghost" type="button" aria-pressed="false" title="Taps place dots instead of lanterns">Dots</button>
+    </div>
+
+    <p class="status" id="status" aria-live="polite"></p>
+
+    <p class="help">Place lanterns so that every white cell is lit. A lantern lights its row and column up to the next wall. No lantern may shine on another, and a numbered wall touches exactly that many lanterns. Tap a cell for a lantern, again for a dot (no lantern here), again to clear; long-press, right-click or <em>Dots</em> mode places dots.</p>
+    <p class="help">Keys: arrows move, <kbd>Space</kbd> lantern, <kbd>X</kbd> or <kbd>.</kbd> dot, <kbd>Backspace</kbd> clear, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>H</kbd> hint, <kbd>R</kbd> restart, <kbd>N</kbd> new game. Hinted solves don't set a best time.</p>
+  </main>
+
+  <script src="lanterns.js"></script>
+</body>
+</html>

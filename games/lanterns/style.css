@@ -1,0 +1,206 @@
+/* Lanterns board, light beams and lantern art. Layout and controls come from shared/base.css. */
+
+.container { max-width: 560px; }
+
+.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ---------- board ---------- */
+
+.board {
+  --n: 10;
+  --cell: color-mix(in srgb, var(--surface) 88%, var(--empty));
+  --wall: #34312c;
+  --num: #f5efe2;
+  --num-ok: #ffcf5c;
+  --num-over: #ff7a6b;
+  --lit: #fff1c4;
+  --beam: rgb(255 190 70 / 0.55);
+  --gridline: color-mix(in srgb, var(--board) 70%, transparent);
+  --dot: var(--text-muted);
+  container-type: inline-size;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 1px;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 6px;
+  background: var(--gridline);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.1);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+:root[data-theme="dark"] .board {
+  --cell: #383530;
+  --wall: #0d0c0b;
+  --lit: #4d3c1c;
+  --beam: rgb(255 180 60 / 0.38);
+  --gridline: #201f1c;
+}
+
+.cell {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: var(--cell);
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow: hidden;
+  transition: background-color 0.25s ease;
+}
+
+/* Beams: a soft band along the row and/or the column that lights the cell. */
+.cell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--beam-h, linear-gradient(transparent, transparent)), var(--beam-v, linear-gradient(transparent, transparent));
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.cell.lit-h, .cell.lit-v { background: var(--lit); }
+.cell.lit-h::before, .cell.lit-v::before { opacity: 1; }
+.cell.lit-h { --beam-h: linear-gradient(180deg, transparent 18%, var(--beam) 50%, transparent 82%); }
+.cell.lit-v { --beam-v: linear-gradient(90deg, transparent 18%, var(--beam) 50%, transparent 82%); }
+
+.cell:not(.wall):hover { filter: brightness(0.97); }
+:root[data-theme="dark"] .cell:not(.wall):hover { filter: brightness(1.15); }
+
+.cell:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+  z-index: 2;
+}
+
+/* ---------- walls and numbers ---------- */
+
+.cell.wall {
+  background: var(--wall);
+  cursor: default;
+}
+
+.num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: calc(100cqw / var(--n) * 0.52);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--num);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s ease;
+}
+
+/* A satisfied number glows gold inside a ring; too many lanterns turns it red. */
+.cell.numbered::after {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  pointer-events: none;
+}
+
+.cell.ok .num { color: var(--num-ok); }
+.cell.ok::after { border-color: rgb(255 207 92 / 0.7); box-shadow: 0 0 8px rgb(255 190 70 / 0.45); }
+.cell.over .num { color: var(--num-over); }
+.cell.over::after { border-color: rgb(255 122 107 / 0.75); }
+
+/* ---------- lantern and dot ---------- */
+
+.lantern {
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 92%;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.15s ease, transform 0.2s cubic-bezier(0.3, 0.7, 0.4, 1.4);
+}
+
+.lantern .hanger, .lantern .tassel { fill: none; stroke: #6b3f16; stroke-width: 4; stroke-linecap: round; }
+.lantern .cap { fill: #6b3f16; }
+.lantern .body { fill: url(#lt-body); }
+.lantern .rib { fill: none; stroke: rgb(140 50 0 / 0.35); stroke-width: 2.5; }
+.lantern .glow { transition: opacity 0.2s ease; }
+
+.cell.has-lantern .lantern { opacity: 1; transform: none; }
+
+.cell.clash { background: color-mix(in srgb, var(--danger) 22%, var(--cell)); }
+.cell.clash .body { fill: url(#lt-body-bad); }
+.cell.clash .glow { opacity: 0.25; }
+.cell.clash .lantern { animation: shake 0.3s ease; }
+
+@keyframes shake {
+  25% { transform: translateX(-6%); }
+  75% { transform: translateX(6%); }
+}
+
+.cell.dot::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18%;
+  height: 18%;
+  border-radius: 50%;
+  background: var(--dot);
+  transform: translate(-50%, -50%);
+}
+
+/* ---------- hint and win ---------- */
+
+.cell.hinted { animation: hinted 1.2s ease-out; z-index: 1; }
+
+@keyframes hinted {
+  0%, 60% { box-shadow: inset 0 0 0 3px var(--focus); }
+  100% { box-shadow: inset 0 0 0 0 transparent; }
+}
+
+.board.won .cell.has-lantern .lantern { animation: glow-pulse 0.6s ease-in-out both; animation-delay: calc(var(--wave, 0ms) + 200ms); }
+
+@keyframes glow-pulse {
+  0%, 100% { transform: none; filter: none; }
+  45% { transform: scale(1.18); filter: brightness(1.2) saturate(1.2); }
+}
+
+/* ---------- surroundings ---------- */
+
+.board-wrap { position: relative; border-radius: 12px; }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.status { font-size: 1rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cell, .cell::before, .lantern, .num, .cell.numbered::after { transition: none; }
+  .cell.clash .lantern, .cell.hinted, .board.won .cell.has-lantern .lantern { animation: none; }
+}
+
+/* Phones: the board takes the full width (a 14 x 14 cell is then about 26px). */
+@media (max-width: 520px) {
+  .board-wrap { margin-inline: -6px; }
+  .board { padding: 3px; border-radius: 10px; }
+  .cell { border-radius: 1px; }
+  .controls { gap: 8px; }
+  .controls .btn { padding: 9px 12px; }
+  .controls select { padding: 9px 28px 9px 10px; background-position: right 9px center; }
+  .actions .btn { padding: 9px 14px; }
+}
