@@ -96,3 +96,25 @@ test('daily streak counts consecutive solved days and records once per day', () 
   assert.strictEqual(G.currentDailyStreak(s, '2026-01-07'), 0);
   assert.ok(G.dailyResult(s, '2026-01-05').won);
 });
+
+test('daily variants: each counts once, the day once for the streak', () => {
+  const G = require('./gamebox.js');
+  let st = G.emptyStats();
+  const rec = (r) => { const o = G.applyResult(st, r, r.daily); st = o.stats; return o; };
+  rec({ mode: 'daily-hard', daily: '2026-12-17', variant: 'hard', won: true, value: 300 });
+  rec({ mode: 'daily-easy', daily: '2026-12-18', variant: 'easy', won: false, value: 50 });
+  assert.equal(st.daily.streak, 1); // another daily of the day can still keep it
+  rec({ mode: 'daily-hard', daily: '2026-12-18', variant: 'hard', won: true, value: 400 });
+  assert.equal(st.daily.streak, 2);
+  assert.equal(st.daily.played, 2);
+  assert.equal(st.daily.won, 2);
+  rec({ mode: 'daily-medium', daily: '2026-12-18', variant: 'medium', won: true, value: 200 });
+  assert.equal(st.daily.streak, 2);
+  assert.equal(st.daily.won, 2);
+  assert.deepEqual(Object.keys(st.daily.days['2026-12-18'].variants).sort(), ['easy', 'hard', 'medium']);
+  assert.equal(st.modes['daily-medium'].played, 1);
+  // Replaying a variant already recorded changes nothing.
+  rec({ mode: 'daily-medium', daily: '2026-12-18', variant: 'medium', won: true, value: 100 });
+  assert.equal(st.modes['daily-medium'].played, 1);
+  assert.equal(st.modes['daily-medium'].best, 200);
+});

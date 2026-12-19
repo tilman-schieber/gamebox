@@ -161,7 +161,9 @@
 
   /**
    * Fold one finished game into a stats object (returns a new object).
-   * result: { mode, won, value, better: 'low'|'high', daily: dateKey|null, text }
+   * result: { mode, won, value, better: 'low'|'high', daily: dateKey|null, variant, text }
+ * `variant` names one of several dailies of the same day (say 'hard'): each
+ * counts once, and the day counts as solved for the streak once any is.
    * `value` is the game's metric (time, moves, score); it is a best candidate
    * only if the game was won, or always when better is 'high' (score games).
    * Returns { stats, newBest, best, prevBest }.
@@ -170,8 +172,10 @@
     const s = JSON.parse(JSON.stringify(stats || emptyStats()));
     if (!s.modes) s.modes = {};
     const mode = result.mode || 'default';
-    // A daily counts once: replaying a recorded day changes nothing.
-    if (result.daily && s.daily && s.daily.days && s.daily.days[result.daily]) {
+    // A daily counts once: replaying a recorded day changes nothing. Games with
+    // several dailies a day (result.variant, e.g. a difficulty) count each once.
+    const seen = result.daily && s.daily && s.daily.days && s.daily.days[result.daily];
+    if (seen && (!result.variant || (seen.variants && seen.variants[result.variant]))) {
       const m = s.modes[mode];
       return { stats: s, newBest: false, best: m ? m.best : null, prevBest: m ? m.best : null };
     }
@@ -207,7 +211,20 @@
     if (result.daily) {
       const key = result.daily;
       const d = Object.assign({ last: null, streak: 0, maxStreak: 0, played: 0, won: 0, days: {} }, s.daily);
-      if (!d.days[key]) {
+      const variantEntry = { won, value: hasValue ? result.value : null, text: result.text || null };
+      const day = d.days[key];
+      if (day && result.variant) {
+        // Another daily of a day already played: the day turns won once any is solved.
+        day.variants = Object.assign({}, day.variants, { [result.variant]: variantEntry });
+        if (won && !day.won) {
+          d.won += 1;
+          d.streak = d.last === addDays(key, -1) ? d.streak + 1 : d.last === key ? d.streak : 1;
+          d.last = key;
+          d.maxStreak = Math.max(d.maxStreak, d.streak);
+          Object.assign(day, { won: true, value: variantEntry.value, text: variantEntry.text });
+        }
+      }
+      if (!day) {
         d.played += 1;
         if (won) d.won += 1;
         // A streak counts days in a row on which the daily was solved.
@@ -215,10 +232,13 @@
           d.streak = d.last === addDays(key, -1) ? d.streak + 1 : d.last === key ? d.streak : 1;
           d.last = key;
           d.maxStreak = Math.max(d.maxStreak, d.streak);
-        } else {
+        } else if (!result.variant) {
+          // With several dailies a day another may still be solved; a day
+          // without a win ends the streak through d.last anyway.
           d.streak = 0;
         }
-        d.days[key] = { won, value: hasValue ? result.value : null, text: result.text || null };
+        d.days[key] = Object.assign({}, variantEntry,
+          result.variant ? { variants: { [result.variant]: variantEntry } } : null);
         const keys = Object.keys(d.days).sort();
         for (const k of keys.slice(0, Math.max(0, keys.length - DAILY_KEEP))) delete d.days[k];
       }
@@ -386,6 +406,8 @@
       info.text = textFn(info);
       const day = r.daily && out.stats.daily.days[r.daily];
       if (day && day.text == null) day.text = info.text;
+      const v = day && r.variant && day.variants && day.variants[r.variant];
+      if (v && v.text == null) v.text = info.text;
     } else {
       info.text = r.text || null;
     }
@@ -431,8 +453,11 @@
         ...(game.metric.noWins ? [] : [['Solved', d.won || 0]]),
         ['Streak', currentDailyStreak(s)],
         ['Max streak', d.maxStreak || 0],
-        [game.metric.label, s.modes.daily && s.modes.daily.best != null ? game.metric.format(s.modes.daily.best) : '–'],
-      ], dailyResult(s) && dailyResult(s).text));
+        // Games with several dailies a day show their bests per daily below.
+        ...(s.modes.daily || !Object.keys(s.modes).some((id) => id.startsWith('daily-'))
+          ? [[game.metric.label, s.modes.daily && s.modes.daily.best != null ? game.metric.format(s.modes.daily.best) : '–']]
+          : []),
+      ], dailyShare(dailyResult(s))));
     }
 
     // Daily games record their dailies under mode "daily"; that is shown above.
@@ -468,6 +493,13 @@
     body.appendChild(reset);
 
     const close = modal(`${game.title} statistics`, body, [{ label: 'Close', primary: true }]);
+  }
+
+  /** Share text of a day: every daily of it when the game has several. */
+  function dailyShare(day) {
+    if (!day) return null;
+    const texts = day.variants ? Object.values(day.variants).map((v) => v.text).filter(Boolean) : [];
+    return texts.length ? texts.join('\n') : day.text;
   }
 
   function statsSection(title, cells, share) {
