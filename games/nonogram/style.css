@@ -154,8 +154,14 @@
 
 .board.reveal .cell.cross::after { opacity: 0; }
 
+/* The ripple only fills backwards (it keeps no transform when done), and the
+   final colour is a plain style: transformed cells get their own layers, and
+   at fractional cell sizes hairline seams show between them. A hairline of the
+   cell's own colour covers rounding gaps between neighbours. */
 .board.reveal .cell.filled {
-  animation: ripple 0.55s ease var(--delay, 0ms) both;
+  background: var(--pic);
+  box-shadow: 0 0 0 0.6px var(--pic);
+  animation: ripple 0.55s ease var(--delay, 0ms) backwards;
 }
 
 @keyframes ripple {
