@@ -332,18 +332,6 @@
       return m;
     },
 
-    /**
-     * Wrap a PRNG so the number of draws is known. The daily queue comes from
-     * the date's seed; a resumed jar replays the seed and skips as many draws.
-     */
-    counted(rng, skip = 0) {
-      let n = 0;
-      const f = () => { n++; return rng(); };
-      while (n < skip) f();
-      f.count = () => n;
-      return f;
-    },
-
     /** Plain data of a jar, for saving: everything but the random source. */
     snapshot(state) {
       const data = Object.assign({}, state);
@@ -352,13 +340,8 @@
     },
 
     /** A jar from saved data, drawing future pieces from rng. */
-    restore(data, rng) {
+    restore(data, rng = Math.random) {
       return Object.assign(JSON.parse(JSON.stringify(data)), { rng });
-    },
-
-    /** Share line of a finished daily. */
-    shareText(day, score, streak = 0) {
-      return `Plopnova #${day} 🪐 ${score}` + (streak > 1 ? ` 🔥${streak}` : '');
     },
 
     /** The y where a piece of radius r dropped at x would first touch something. */
@@ -384,8 +367,8 @@
     id: 'merge-drop',
     title: 'Plopnova',
     metric: { label: 'Best score', better: 'high', noWins: true, format: String },
+    // Past dailies (the mode is gone) stay in the stats under their own label.
     modes: { free: 'Free play', daily: 'Daily' },
-    daily: true,
     onReset: () => { storedBest = 0; showScores(); },
   });
 
@@ -401,24 +384,19 @@
     canvas: $('jar'),
     score: $('score'),
     best: $('best'),
-    name: $('mode-name'),
     next: $('next'),
     ladder: $('ladder'),
     newGame: $('new-game'),
     result: $('result'),
-    tabs: [...document.querySelectorAll('.tab')],
   };
   const ctx = els.canvas.getContext('2d');
   const nextCtx = els.next.getContext('2d');
   const ladderCtx = els.ladder.getContext('2d');
 
   let game;
-  let mode = 'free';
-  let dailyKey = null;
-  let rng = Math.random;
   let ended = false;      // the game is over and recorded
-  let ending = null;      // what the result card shows, kept for a finished daily
-  let storedBest = 0;
+  let ending = null;      // what the result card shows
+  let storedBest = 0;     // best free-play score from the stats
   let hideResult = null;
   let sinceSave = 0;
   let aimX = WIDTH / 2;
@@ -465,6 +443,10 @@
     store.migrate('merge-drop-seen', 'seen', (v) => parseInt(v, 10) || 0);
   })();
 
+  // There used to be a daily; its save and the remembered mode are stale.
+  store.remove('daily');
+  store.remove('mode');
+
   function loadSeen() {
     const v = Number(store.get('seen', 0));
     return Number.isFinite(v) ? Math.min(v, MAX_TIER) : 0;
@@ -474,9 +456,7 @@
   function saveGame() {
     if (!game) return;
     sinceSave = 0;
-    if (mode === 'daily') {
-      store.set('daily', { date: dailyKey, jar: MergeDrop.snapshot(game), draws: rng.count(), done: ended, ending });
-    } else if (ended || !game.drops) {
+    if (ended || !game.drops) {
       store.remove('game');
     } else {
       store.set('game', { jar: MergeDrop.snapshot(game) });
@@ -1092,30 +1072,15 @@
     saveGame();
   }
 
-  /** The daily streak the stats will show once this daily is recorded. */
-  function streakAfter(value) {
-    const r = { mode: 'daily', won: true, value, better: 'high', daily: dailyKey };
-    return Gamebox.currentDailyStreak(Gamebox.applyResult(Gamebox.loadStats(), r).stats, dailyKey);
-  }
-
   /** The jar overflowed: record the game and show the card a moment later. */
   function finish() {
     if (ended) return;
     ended = true;
-    let r;
-    if (mode === 'daily') {
-      const text = MergeDrop.shareText(Gamebox.dayNumber(dailyKey), game.score, streakAfter(game.score));
-      // A finished daily counts as played and keeps the streak going.
-      r = Gamebox.record({ mode: 'daily', won: true, value: game.score, daily: dailyKey, text });
-      ending = { text };
-    } else {
-      r = Gamebox.record({ mode: 'free', won: false, value: game.score });
-      ending = {};
-    }
-    Object.assign(ending, {
+    const r = Gamebox.record({ mode: 'free', won: false, value: game.score });
+    ending = {
       score: game.score, best: r.best, newBest: r.newBest, maxTier: game.maxTier, combo: Math.max(1, game.bestCombo),
-    });
-    storedBest = Gamebox.best(mode) || 0;
+    };
+    storedBest = Gamebox.best('free') || 0;
     showScores();
     saveGame();
     Gamebox.sound('lose');
@@ -1124,7 +1089,6 @@
 
   function showEnd(delay) {
     const e = ending;
-    const daily = mode === 'daily';
     resultShown = true;
     const art = document.createElement('canvas');
     art.className = 'result-art';
@@ -1140,15 +1104,11 @@
         `${e.score} points`,
         e.newBest || e.best === e.score ? null : `Best ${e.best}`,
         `Biggest: ${TIERS[e.maxTier].name} · Best combo ×${e.combo}`,
-        daily ? `Daily #${Gamebox.dayNumber(dailyKey)} is done. A new jar comes tomorrow.` : null,
       ],
       newBest: e.newBest,
       newBestText: 'New best score!',
       content: art,
-      share: daily ? e.text : null,
-      actions: daily
-        ? [{ label: 'Free play', primary: true, onClick: () => setMode('free') }]
-        : [{ label: 'New game', primary: true, onClick: startFree }],
+      actions: [{ label: 'New game', primary: true, onClick: startFree }],
       delay,
     });
     // The art sits above the title, like a badge.
@@ -1157,7 +1117,7 @@
   }
 
   /** Set up a jar: a fresh one, or one restored from a save. */
-  function begin(jar, opts = {}) {
+  function begin(jar) {
     game = jar;
     particles = [];
     rings = [];
@@ -1168,72 +1128,42 @@
     held = 0;
     overT = 0;
     resultShown = false;
-    ended = !!opts.ended;
-    ending = opts.ending || null;
+    ended = false;
+    ending = null;
     if (hideResult) hideResult();
     hideResult = null;
-    storedBest = Gamebox.best(mode) || 0;
+    storedBest = Gamebox.best('free') || 0;
     showScores();
     drawNext();
     drawLadder();
-    if (ended && ending) showEnd(0);
   }
 
   function startFree() {
-    rng = Math.random;
-    begin(MergeDrop.create({ rng }));
+    begin(MergeDrop.create());
     saveGame();
   }
 
   function loadFree() {
-    rng = Math.random;
     const saved = store.get('game');
-    if (saved && saved.jar && !saved.jar.over) begin(MergeDrop.restore(saved.jar, rng));
+    if (saved && saved.jar && !saved.jar.over) begin(MergeDrop.restore(saved.jar));
     else startFree();
-  }
-
-  /** Today's daily: the same queue of pieces for everyone, one jar a day. */
-  function loadDaily() {
-    dailyKey = Gamebox.today();
-    const seed = Gamebox.dailySeed('merge-drop', dailyKey);
-    const saved = store.get('daily');
-    if (saved && saved.date === dailyKey && saved.jar) {
-      rng = MergeDrop.counted(Gamebox.rng(seed), saved.draws || 0);
-      begin(MergeDrop.restore(saved.jar, rng), { ended: saved.done, ending: saved.ending });
-    } else {
-      rng = MergeDrop.counted(Gamebox.rng(seed));
-      begin(MergeDrop.create({ rng }));
-      saveGame();
-    }
   }
 
   /** A started free-play jar the player walks away from still counts. */
   function abandon() {
-    if (mode !== 'free' || ended || !game.drops) return;
+    if (ended || !game.drops) return;
     Gamebox.record({ mode: 'free', won: false, value: game.score });
     ended = true;
     store.remove('game');
   }
 
   async function requestNewGame() {
-    if (mode === 'daily') return;
     if (game.drops && !ended) {
       const ok = await Gamebox.confirm({ title: 'Start a new game?', message: 'Your current game will be lost.', ok: 'New game' });
       if (!ok) return;
     }
     abandon();
     startFree();
-  }
-
-  function setMode(m) {
-    if (game && !ended) saveGame();
-    mode = m;
-    store.set('mode', m);
-    for (const t of els.tabs) t.setAttribute('aria-pressed', String(t.dataset.mode === m));
-    els.newGame.hidden = m === 'daily';
-    els.name.hidden = m !== 'daily';
-    els.name.innerHTML = `<span class="wide">Daily </span>#${Gamebox.dayNumber()}`;
-    if (m === 'daily') loadDaily(); else loadFree();
   }
 
   // ---------- input
@@ -1271,7 +1201,7 @@
     else if (k === 'ArrowRight' || k === 'd' || k === 'D') { keys.right = true; e.preventDefault(); }
     else if (k === ' ' || k === 'Enter' || k === 'ArrowDown' || k === 's' || k === 'S') {
       e.preventDefault();
-      if (game.over) { if (resultShown && mode === 'free') startFree(); } else if (!e.repeat) dropNow();
+      if (game.over) { if (resultShown) startFree(); } else if (!e.repeat) dropNow();
     } else if (k === 'n' || k === 'N') requestNewGame();
   });
   document.addEventListener('keyup', (e) => {
@@ -1284,12 +1214,9 @@
     await requestNewGame();
     els.newGame.blur();
   });
-  for (const t of els.tabs) t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { keys.left = keys.right = false; pointerDown = false; if (!ended) saveGame(); return; }
-    // A new day while the finished daily is open: bring in the new jar.
-    if (mode === 'daily' && Gamebox.today() !== dailyKey && (ended || !game.drops)) setMode('daily');
+    if (document.hidden) { keys.left = keys.right = false; pointerDown = false; if (!ended) saveGame(); }
   });
   window.addEventListener('pagehide', () => { if (!ended) saveGame(); });
   window.addEventListener('resize', fit);
@@ -1299,7 +1226,6 @@
 
   readColors();
   fit();
-  const wanted = Gamebox.param('mode');
-  setMode(wanted === 'daily' || wanted === 'free' ? wanted : store.get('mode') === 'daily' ? 'daily' : 'free');
+  loadFree();
   requestAnimationFrame(frame);
 })();

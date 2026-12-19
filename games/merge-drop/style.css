@@ -91,7 +91,7 @@
   .result-art { animation: none; }
 }
 
-/* Four pills on one row on a phone: drop the words the pictures make clear. */
+/* Three pills on one row on a phone: drop the words the pictures make clear. */
 @media (max-width: 520px) {
   .hud .wide { display: none; }
   .hud .stat { padding-left: 10px; padding-right: 10px; }

@@ -232,38 +232,22 @@ test('landingY finds the top of the pile under the aim', () => {
   assert.ok(Math.abs(y - (s.height - 2 * M.TIERS[5].r - 13)) < 1e-6);
 });
 
-test('the daily queue is the same for everyone and survives a reload', () => {
-  const Gamebox = require('../shared/gamebox.js');
-  const seed = Gamebox.dailySeed('merge-drop', '2026-12-18');
-  const queue = (rng, n) => {
-    const s = M.create({ rng });
-    const out = [s.current, s.next];
-    for (let i = 0; i < n; i++) { s.cooldown = 0; M.drop(s, 180); out.push(s.next); }
-    return out;
-  };
-  assert.deepStrictEqual(queue(Gamebox.rng(seed), 30), queue(Gamebox.rng(seed), 30));
-  assert.notDeepStrictEqual(queue(Gamebox.rng(seed), 30), queue(Gamebox.rng(Gamebox.dailySeed('merge-drop', '2026-12-19')), 30));
-
-  // Play a while, save, restore with a replayed rng: the rest goes the same.
+test('a saved jar resumes where it left off', () => {
   const play = (s, drops) => {
     for (let i = 0; i < drops && !s.over; i++) {
       M.drop(s, 60 + ((i * 97) % 240));
       for (let k = 0; k < 40; k++) M.step(s, DT);
     }
   };
-  const a = M.create({ rng: M.counted(Gamebox.rng(seed)) });
+  const a = M.create({ rng: seeded(30) });
   play(a, 8);
-  const saved = JSON.parse(JSON.stringify({ jar: M.snapshot(a), draws: a.rng.count() }));
+  const saved = JSON.parse(JSON.stringify({ jar: M.snapshot(a) }));
   assert.ok(!('rng' in saved.jar));
-  const b = M.restore(saved.jar, M.counted(Gamebox.rng(seed), saved.draws));
-  play(a, 8);
-  play(b, 8);
+  const b = M.restore(saved.jar);
+  assert.strictEqual(typeof b.rng, 'function');
   assert.strictEqual(b.score, a.score);
-  assert.deepStrictEqual(b.bodies.map((o) => [o.tier, Math.round(o.x), Math.round(o.y)]), a.bodies.map((o) => [o.tier, Math.round(o.x), Math.round(o.y)]));
   assert.strictEqual(b.next, a.next);
-});
-
-test('share text of the daily', () => {
-  assert.strictEqual(M.shareText(352, 1234), 'Plopnova #352 🪐 1234');
-  assert.strictEqual(M.shareText(352, 1234, 4), 'Plopnova #352 🪐 1234 🔥4');
+  assert.deepStrictEqual(b.bodies.map((o) => [o.tier, o.x, o.y]), a.bodies.map((o) => [o.tier, o.x, o.y]));
+  play(b, 4);
+  assert.ok(b.drops > a.drops || b.over);
 });
