@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Beamwork</title>
+  <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Beamwork<svg class="logo-beam" viewBox="0 0 40 24" aria-hidden="true"><path class="lb-glow" d="M2 20 H20 L32 4"/><path class="lb-core" d="M2 20 H20 L32 4"/><path class="lb-mirror" d="M16 23 L24 17"/></svg></h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="true">Practice</button>
+      </div>
+      <label id="level-label">Level
+        <select id="level">
+          <option value="easy">Easy · 6 × 6</option>
+          <option value="medium" selected>Medium · 8 × 8</option>
+          <option value="hard">Hard · 10 × 10</option>
+        </select>
+      </label>
+      <button id="new-game" class="btn" type="button">New puzzle</button>
+    </div>
+
+    <div class="stats">
+      <p class="stat name" id="name">Practice</p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat" id="left-stat">Mirrors left <strong id="left">0</strong></p>
+      <p class="stat">Par <strong id="par">0</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+    </div>
+
+    <div class="board-wrap">
+      <div id="board" class="board" aria-label="Beamwork board"></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+
+    <div class="actions">
+      <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
+      <button id="restart" class="btn ghost" type="button" disabled>Restart</button>
+      <button id="hint" class="btn ghost" type="button">Hint</button>
+    </div>
+
+    <p class="status" id="status" aria-live="polite"></p>
+    <p class="help">Light every target with a beam of its own colour. Crystals inside the grid light up when a beam passes through; sockets on the rim light up when a beam leaves the grid there. A beam that touches a target of another colour turns it into an error. Walls stop beams, mirrors turn them, and beams of different colours may cross.</p>
+    <p class="help">Tap an empty cell to place a mirror: tap again to flip it, once more to take it away. Bolted mirrors can't be moved. You have a limited number of mirrors; solve with no more than par for a perfect score. Keys: arrows move, <kbd>Space</kbd> cycles, <kbd>/</kbd> and <kbd>\</kbd> place a mirror, <kbd>Delete</kbd> clears, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>H</kbd> hint, <kbd>R</kbd> restart, <kbd>N</kbd> new puzzle. Hinted solves don't set a best time.</p>
+  </main>
+
+  <script src="beams.js"></script>
+</body>
+</html>

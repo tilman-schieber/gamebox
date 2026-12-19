@@ -1,0 +1,149 @@
+/* Beamwork board. Layout and controls come from shared/base.css. The board is
+   a dark optical bench in both themes so the beams always glow. */
+
+.container { max-width: 580px; }
+
+.logo { display: flex; align-items: center; gap: 10px; }
+.logo-beam { width: 1.3em; height: 0.8em; overflow: visible; }
+.logo-beam path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.logo-beam .lb-glow { stroke: #ff4f64; stroke-width: 6; opacity: 0.25; }
+.logo-beam .lb-core { stroke: #ff4f64; stroke-width: 2.6; }
+.logo-beam .lb-mirror { stroke: var(--text-strong); stroke-width: 2.4; }
+
+.board-wrap { position: relative; border-radius: 14px; }
+
+.board {
+  --panel: #182032;
+  --field: #0f1522;
+  --tile: #1c2539;
+  --tile-line: #27324b;
+  --wall-top: #4a5670;
+  --wall-bottom: #2b3346;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: var(--panel);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgb(20 26 40 / 0.28);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root[data-theme="dark"] .board {
+  --panel: #10151f;
+  --field: #090d15;
+  --tile: #141b29;
+  --tile-line: #1e2738;
+  --wall-top: #3a445a;
+  --wall-bottom: #222939;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.45), 0 0 0 1px #262f42;
+}
+
+.scene { display: block; width: 100%; height: 100%; }
+
+.panel { fill: var(--panel); }
+.field { fill: var(--field); }
+.tile { fill: var(--tile); stroke: var(--tile-line); stroke-width: 0.25; }
+.wall { fill: url(#bw-wall); stroke: #11151f; stroke-width: 0.3; }
+.wall-top { stop-color: var(--wall-top); }
+.wall-bottom { stop-color: var(--wall-bottom); }
+.wall-shine { stroke: rgb(255 255 255 / 0.16); stroke-width: 0.5; stroke-linecap: round; fill: none; }
+
+/* ---------- mirrors */
+
+.mirror line { stroke-linecap: round; }
+.mirror .m-back { stroke: #0b0f18; stroke-width: 2.3; }
+.mirror .m-face { stroke: url(#bw-silver); stroke-width: 1.25; }
+.mirror .pivot { fill: #0b0f18; stroke: #c7d3e6; stroke-width: 0.35; }
+.mirror.fixed .plate { fill: #252e42; stroke: #3a4660; stroke-width: 0.35; }
+.mirror.fixed .screw { fill: #6c7a96; }
+.mirror.fixed .m-face { stroke: #8b98b2; }
+
+.player-mirrors .mirror { animation: drop-in 0.16s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes drop-in { from { transform: scale(0.6); opacity: 0.3; } }
+
+/* ---------- beams */
+
+.beams { isolation: isolate; }
+.beam { mix-blend-mode: screen; }
+.beam polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.beam .glow { stroke: var(--beam); stroke-width: 3.4; opacity: 0.5; filter: url(#bw-glow); }
+.beam .core { stroke: var(--beam); stroke-width: 1.15; }
+.beam .hot { stroke: #fff; stroke-width: 0.38; opacity: 0.75; }
+.beam .flow { stroke: #fff; stroke-width: 0.8; opacity: 0.45; stroke-dasharray: 0.6 3.4; animation: flow 1.6s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -4; } }
+
+.beam.fresh .core, .beam.fresh .glow, .beam.fresh .hot { stroke-dasharray: 100 100; animation: draw 0.35s ease-out both; }
+@keyframes draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+
+/* ---------- emitters and targets */
+
+.emitter .housing { fill: #2a3448; stroke: var(--beam); stroke-width: 0.5; }
+.emitter .lens { fill: var(--beam); }
+.emitter .emit-glyph { fill: var(--beam); }
+
+.target .halo { fill: var(--beam); opacity: 0; filter: url(#bw-soft); transition: opacity 0.25s ease; }
+.target .gem { fill: #0d121d; stroke: var(--beam); stroke-width: 0.6; transition: fill 0.2s ease; }
+.target .socket { fill: #0d121d; stroke: #3a4660; stroke-width: 0.5; }
+.target .tglyph { fill: var(--beam); opacity: 0.85; transition: fill 0.2s ease; }
+.target .glint { fill: none; stroke: #fff; stroke-width: 0.45; stroke-linecap: round; opacity: 0; }
+.target .cross { fill: none; stroke: #fff; stroke-width: 0.7; stroke-linecap: round; opacity: 0; }
+
+.target.lit .halo { opacity: 0.75; }
+.target.lit .gem { fill: var(--beam); stroke: #fff; stroke-width: 0.4; }
+.target.lit .tglyph { fill: #0d121d; opacity: 0.7; }
+.target.lit .glint { opacity: 0.9; }
+
+.target.error .gem { fill: #0d121d; stroke-dasharray: 1 0.8; }
+.target.error .tglyph { opacity: 0.35; }
+.target.error .cross { opacity: 1; }
+.target.error { animation: wobble 0.4s ease; transform-box: fill-box; transform-origin: center; }
+@keyframes wobble { 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+
+/* ---------- cursor, hits, hints */
+
+.hit { fill: transparent; }
+.hit.open { cursor: pointer; }
+@media (hover: hover) { .hit.open:hover { fill: rgb(255 255 255 / 0.05); } }
+
+.cursor { fill: none; stroke: var(--focus); stroke-width: 0.7; opacity: 0; pointer-events: none; }
+.board.kbd .cursor { opacity: 1; }
+
+.flash { fill: none; stroke: #fff; stroke-width: 0.8; animation: flash 1.2s ease-out both; pointer-events: none; }
+@keyframes flash { 0%, 50% { opacity: 1; } 100% { opacity: 0; } }
+
+.board.busy { opacity: 0.6; transition: opacity 0.2s ease; }
+
+/* A solved board: the beams flare once. */
+.board.won .beam .glow { animation: flare 1s ease-in-out 2; }
+@keyframes flare { 50% { opacity: 0.95; stroke-width: 5; } }
+
+/* ---------- stats, actions */
+
+#left-stat.empty strong { color: var(--danger); }
+#left-stat.shake { animation: shake 0.35s ease; }
+@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+.actions { display: flex; justify-content: center; gap: 8px; }
+
+.status { font-size: 1rem; color: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  .beam .flow { animation: none; opacity: 0.25; }
+  .beam.fresh .core, .beam.fresh .glow, .beam.fresh .hot { animation: none; stroke-dasharray: none; }
+  .player-mirrors .mirror, .target.error, #left-stat.shake, .board.won .beam .glow { animation: none; }
+  .flash { animation: none; }
+  .target .halo, .target .gem, .target .tglyph { transition: none; }
+}
+
+@media (max-width: 520px) {
+  .board-wrap { margin-inline: -6px; }
+  .board { border-radius: 10px; }
+  .controls { gap: 8px; }
+  .controls .btn { padding: 9px 12px; }
+  .controls select { padding: 9px 28px 9px 10px; background-position: right 9px center; }
+  .stat { padding: 5px 10px; }
+}
