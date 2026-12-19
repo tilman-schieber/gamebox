@@ -150,9 +150,9 @@ body { touch-action: manipulation; }
   min-width: 0;
   height: 52px;
   padding: 4px 2px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 12px;
@@ -187,11 +187,16 @@ body { touch-action: manipulation; }
 
 /* ---------- number pad ---------- */
 
+/* One connected strip of keys, framed like the board. */
 .pad {
   --n: 9;
   display: grid;
   grid-template-columns: repeat(var(--n), 1fr);
-  gap: 5px;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--line);
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -205,10 +210,10 @@ body { touch-action: manipulation; }
   justify-content: center;
   gap: 1px;
   min-width: 0;
-  height: 58px;
+  height: 56px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  border: 0;
+  border-radius: 0;
   background: var(--surface);
   color: var(--info);
   font: inherit;
@@ -219,26 +224,14 @@ body { touch-action: manipulation; }
 
 .key-digit { font-size: 26px; font-weight: 600; }
 
-/* How many of this number are still to place. */
-.key-left {
-  min-height: 11px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.key:active:not(:disabled) { transform: scale(0.95); background: var(--highlight); }
+.key:active:not(:disabled) { background: var(--highlight); }
 
 /* Every copy placed: dimmed and out of play. */
 .key.done, .key:disabled { opacity: 0.3; cursor: default; }
 
 /* Notes mode: the keys turn into pencil marks. */
-.pad.notes-mode .key {
-  border-style: dashed;
-  border-color: var(--accent);
-  background: var(--highlight);
-}
+.pad.notes-mode { border-color: var(--accent); }
+.pad.notes-mode .key { background: var(--highlight); }
 
 .pad.notes-mode .key-digit {
   font-size: 18px;
@@ -247,7 +240,7 @@ body { touch-action: manipulation; }
 }
 
 @media (hover: hover) {
-  .tool:hover:not(:disabled), .key:hover:not(:disabled) { border-color: var(--accent); }
+  .tool:hover:not(:disabled), .key:hover:not(:disabled) { background: var(--highlight); }
   .tool[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hover); }
 }
 
@@ -286,10 +279,9 @@ body { touch-action: manipulation; }
   .board-wrap { grid-row: 1 / -1; grid-column: 1; }
   .tools, .pad, .game .status { grid-column: 2; }
   /* A keypad shaped like a box: 3 × 3 for 9 × 9. */
-  .pad { grid-template-columns: repeat(var(--box-cols, 3), 1fr); gap: 8px; }
-  .key { height: auto; aspect-ratio: 4 / 3; border-radius: 12px; }
+  .pad { grid-template-columns: repeat(var(--box-cols, 3), 1fr); }
+  .key { height: auto; aspect-ratio: 4 / 3; }
   .key-digit { font-size: 32px; }
-  .key-left { font-size: 12px; }
   .pad.notes-mode .key-digit { font-size: 22px; }
   .tool { height: 58px; font-size: 13px; }
   .game .status { align-self: start; min-height: 2.8em; }
@@ -309,8 +301,7 @@ body { touch-action: manipulation; }
   .stat { padding: 4px 10px; }
   .game { gap: 8px; }
   .tools { gap: 5px; }
-  .pad { gap: 4px; }
-  .key { height: 54px; border-radius: 8px; }
+  .key { height: 54px; }
   .key-digit { font-size: 24px; }
 }
 

@@ -795,9 +795,7 @@
       const digit = document.createElement('span');
       digit.className = 'key-digit';
       digit.textContent = v;
-      const left = document.createElement('span');
-      left.className = 'key-left';
-      b.append(digit, left);
+      b.append(digit);
 
       let pressTimer = null;
       let longPressed = false;
@@ -894,7 +892,6 @@
       const left = Math.max(0, n - counts[v]);
       b.classList.toggle('done', left === 0);
       b.disabled = over || left === 0;
-      b.lastChild.textContent = left || '';
       b.setAttribute('aria-label', left ? `${v}, ${left} left` : `${v}, all placed`);
     });
     els.pad.classList.toggle('notes-mode', notesMode);
