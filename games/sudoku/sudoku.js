@@ -665,6 +665,18 @@
   }
 
   /** Put v (0 = erase) into the selected cell, as a note if asNote. */
+  /** A long press on a pad key: a note, or a word on why none can go there. */
+  function noteByPress(v) {
+    if (!selected || game.solved) return;
+    const [r, c] = selected;
+    if (given(r, c) || grid[r][c]) {
+      setStatus('Notes go into empty cells.');
+      Gamebox.sound('error');
+      return;
+    }
+    enter(v, true);
+  }
+
   function enter(v, asNote = notesMode) {
     if (!selected || game.solved) return;
     const [r, c] = selected;
@@ -797,21 +809,36 @@
       digit.textContent = v;
       b.append(digit);
 
+      // Long press: a note whatever the mode. The key captures the pointer, so a
+      // finger that wobbles a little (or a browser that starts a pan) doesn't
+      // cancel it; only a real slide away does.
       let pressTimer = null;
       let longPressed = false;
-      const cancel = () => { clearTimeout(pressTimer); pressTimer = null; };
+      let start = null;
+      const cancel = () => {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+        b.classList.remove('pressing');
+      };
       b.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || b.disabled) return;
         longPressed = false;
         cancel();
+        start = [e.clientX, e.clientY];
+        try { b.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+        b.classList.add('pressing');
         pressTimer = setTimeout(() => {
           pressTimer = null;
           longPressed = true;
+          b.classList.remove('pressing');
           if (navigator.vibrate) navigator.vibrate(12);
-          enter(v, true);
+          noteByPress(v);
         }, LONG_PRESS_MS);
       });
-      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, cancel);
+      b.addEventListener('pointermove', (e) => {
+        if (pressTimer && start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 16) cancel();
+      });
+      for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, cancel);
       b.addEventListener('click', () => {
         if (longPressed) { longPressed = false; return; } // the long press already entered a note
         enter(v);

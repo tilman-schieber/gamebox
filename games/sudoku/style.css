@@ -224,6 +224,21 @@ body { touch-action: manipulation; }
 
 .key-digit { font-size: 26px; font-weight: 600; }
 
+/* Keys never pan the page, so holding one can't turn into a scroll. */
+.key { touch-action: none; }
+
+/* Held down: the key fills from the bottom until the long press makes a note. */
+.key::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 0;
+  background: var(--highlight);
+  pointer-events: none;
+}
+.key.pressing::before { height: 100%; transition: height 0.45s linear 0.1s; }
+.key-digit { position: relative; }
+
 .key:active:not(:disabled) { background: var(--highlight); }
 
 /* Every copy placed: dimmed and out of play. */
