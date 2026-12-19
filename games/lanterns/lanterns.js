@@ -582,7 +582,8 @@
       const cell = cellEls[i];
       if (isWall(game.puzzle.cells[i])) {
         if (game.puzzle.cells[i] >= 0) {
-          cell.classList.toggle('ok', r.walls[i] === 'ok');
+          // A 0 is satisfied before any move, so it never glows; it only turns red.
+          cell.classList.toggle('ok', r.walls[i] === 'ok' && game.puzzle.cells[i] > 0);
           cell.classList.toggle('over', r.walls[i] === 'over');
         }
       } else {
