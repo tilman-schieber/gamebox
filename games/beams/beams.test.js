@@ -111,6 +111,7 @@ test('generated puzzles are solvable within supply, at par, and fit their level'
       assert.strictEqual(p.solution.length, p.par);
       assert.ok(B.evaluate(p, withMirrors(p, p.solution)).solved, `${level} ${s} solution works`);
       assert.strictEqual(B.evaluate(p, empty(p)).solved, false);
+      assert.strictEqual(B.evaluate(p, empty(p)).errors, 0, `${level} ${s} no wrong-colour hit on an empty board`);
       assert.ok(p.solution.every(([i]) => B.placeable(p, i)));
       if (level === 'hard') assert.ok(/[/\\]/.test(p.board), 'hard has fixed mirrors');
     }
@@ -131,6 +132,42 @@ test('hints lead to a solution, fixing wrong mirrors first', () => {
     assert.ok(B.countPlaced(placed) <= p.supply);
   }
   assert.ok(B.evaluate(p, placed).solved);
+});
+
+test('following hints after a useless mirror still ends on par', () => {
+  for (const level of B.LEVEL_IDS) {
+    for (let s = 1; s <= 6; s++) {
+      const p = B.generate(level, G.rng(s * 31 + 5));
+      let placed = empty(p);
+      // A mirror off every beam's path (with no mirrors placed) and off the solution.
+      const reached = new Set();
+      for (const b of B.trace(p, placed).beams) for (const [R, C] of b.points) reached.add(B.cellOf(p.n, R, C));
+      const junk = [...p.board].findIndex((ch, i) => ch === '.' && !reached.has(i) && !p.solution.some(([j]) => j === i));
+      placed[junk] = '/';
+      for (let k = 0; k < p.supply + 4 && !B.evaluate(p, placed).solved; k++) {
+        const h = B.hint(p, placed);
+        assert.ok(h, `${level} ${s} hint ${k}`);
+        placed = placed.slice();
+        placed[h.cell] = h.mirror;
+      }
+      assert.ok(B.evaluate(p, placed).solved, `${level} ${s} solved`);
+      assert.ok(B.countPlaced(placed) <= p.par, `${level} ${s}: ${B.countPlaced(placed)} mirrors, par ${p.par}`);
+    }
+  }
+});
+
+test('the sliced generator gives the same puzzle as generate', () => {
+  const a = B.generate('hard', G.rng(99));
+  const g = B.generator('hard', G.rng(99));
+  let r;
+  let slices = 0;
+  while ((r = g.step(2)) === undefined) slices++;
+  assert.deepStrictEqual(r, a);
+  assert.strictEqual(g.step(2), r);
+});
+
+test('easy puzzles need at least three mirrors', () => {
+  for (let s = 1; s <= 30; s++) assert.ok(B.generate('easy', G.rng(s)).par >= 3);
 });
 
 test('validPuzzle rejects junk', () => {

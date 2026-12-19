@@ -23,7 +23,7 @@
   const MIRRORS = ['/', '\\'];
 
   const LEVELS = {
-    easy:   { n: 6,  colors: [1, 2], walls: [2, 4],   fixed: [0, 0], minPar: 2, aim: 3, maxPar: 4, slack: 1, crystal: 0.5, turns: [1, 3] },
+    easy:   { n: 6,  colors: [1, 2], walls: [2, 4],   fixed: [0, 0], minPar: 3, aim: 4, maxPar: 4, slack: 1, crystal: 0.5, turns: [1, 3] },
     medium: { n: 8,  colors: [2, 3], walls: [4, 7],   fixed: [0, 0], minPar: 4, aim: 5, maxPar: 7, slack: 1, crystal: 0.7, turns: [1, 3] },
     hard:   { n: 10, colors: [3, 3], walls: [6, 10],  fixed: [3, 5], minPar: 6, aim: 8, maxPar: 10, slack: 1, crystal: 0.85, turns: [2, 4] },
   };
@@ -495,17 +495,34 @@
    * par = fewest mirrors the solver needs; supply = par + the level's slack.
    */
   function generate(level, rand = Math.random) {
+    const g = generator(level, rand);
+    let r;
+    while ((r = g.step(Infinity)) === undefined);
+    return r;
+  }
+
+  /**
+   * The same search as generate, in slices: step(k) runs up to k more attempts
+   * and returns the puzzle (or null) once done, undefined while still searching.
+   * A browser can run a few attempts per frame and stay responsive.
+   */
+  function generator(level, rand = Math.random) {
     const cfg = LEVELS[level] || LEVELS.medium;
     // Aim for a par somewhere between the level's minimum and its aim, so
     // puzzles of one level vary in depth.
     const target = randInt(rand, cfg.minPar, cfg.aim);
     let fallback = null;
-    for (let attempt = 0; attempt < 400; attempt++) {
+    let attempt = 0;
+    const ATTEMPTS = 600;
+    let result;
+    function one() {
       const b = build(cfg, rand);
-      if (!b) continue;
+      if (!b) return null;
+      // No target may already be hit by the wrong colour before the first move.
+      if (evaluate(b.puzzle, b.mirrors.map(() => '')).errors) return null;
       const genCount = countPlaced(b.mirrors);
       const best = minimal(b.puzzle, genCount, { nodeLimit: 15000 });
-      if (!best) continue;
+      if (!best) return null;
       const p = Object.assign(b.puzzle, {
         level,
         par: best.count,
@@ -513,9 +530,20 @@
         solution: best.mirrors,
       });
       if (best.count >= target && best.count <= cfg.maxPar) return p;
-      if (best.count <= cfg.maxPar && (!fallback || best.count > fallback.par)) fallback = p;
+      if (best.count >= cfg.minPar && best.count <= cfg.maxPar && (!fallback || best.count > fallback.par)) fallback = p;
+      return null;
     }
-    return fallback;
+    return {
+      step(k) {
+        if (result !== undefined) return result;
+        for (let j = 0; j < k && attempt < ATTEMPTS; j++, attempt++) {
+          const p = one();
+          if (p) { result = p; return p; }
+        }
+        if (attempt >= ATTEMPTS) result = fallback;
+        return result;
+      },
+    };
   }
 
   /** Today's daily: a medium puzzle from the day's seed. */
@@ -538,22 +566,25 @@
         if (i >= 0) reached.add(i);
       }
     }
-    mine.sort((a, b) => (reached.has(b) ? 1 : 0) - (reached.has(a) ? 1 : 0));
-    const keep = new Map();
-    let sol = null;
-    const tryWith = (forced) => solve(p, { budget: p.supply, forced, nodeLimit: 80000 });
-    sol = tryWith(new Map(mine.map((i) => [i, placed[i]])));
-    if (sol) {
-      for (const i of mine) keep.set(i, placed[i]);
-    } else {
-      sol = tryWith(keep);
-      for (const i of mine) {
+    // A mirror no beam touches does nothing: it is never worth keeping.
+    const useful = mine.filter((i) => reached.has(i));
+    // Keep as many useful mirrors as a solution within `budget` allows.
+    const within = (budget) => {
+      const tryWith = (forced) => solve(p, { budget, forced, nodeLimit: 80000 });
+      const all = tryWith(new Map(useful.map((i) => [i, placed[i]])));
+      if (all) return all;
+      const keep = new Map();
+      let sol = tryWith(keep);
+      if (!sol) return null;
+      for (const i of useful) {
         keep.set(i, placed[i]);
         const s = tryWith(keep);
         if (s) sol = s; else keep.delete(i);
       }
-    }
-    if (!sol) sol = { mirrors: p.solution };
+      return sol;
+    };
+    // Aim for par first, so following hints ends in a perfect solve.
+    const sol = within(p.par) || within(p.supply) || { mirrors: p.solution };
     const want = new Map(sol.mirrors);
     // First fix a wrong mirror: turn it if the solution has the other one there, else remove it.
     for (const i of mine) {
@@ -586,15 +617,30 @@
   const Beams = {
     DR, DC, REFLECT, LEVELS, LEVEL_IDS, COLOR_NAMES,
     cellOf, inward, ringSlots, trace, targets, evaluate, countPlaced, placeable, cycle,
-    solve, minimal, build, generate, daily, hint, validPuzzle,
+    solve, minimal, build, generate, generator, daily, hint, validPuzzle,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Beams;
-  if (typeof document === 'undefined') return;
+  if (typeof document === 'undefined') {
+    // Run as a Web Worker, the page has puzzles generated here so it never stalls.
+    if (typeof importScripts === 'function' && typeof self !== 'undefined') {
+      self.onmessage = (e) => {
+        const { level, seed } = e.data;
+        let rand = Math.random;
+        if (seed != null) {
+          if (!self.Gamebox) importScripts('../shared/gamebox.js');
+          rand = self.Gamebox.rng(seed);
+        }
+        self.postMessage({ puzzle: generate(level, rand) });
+      };
+    }
+    return;
+  }
 
   // ---------------------------------------------------------------- UI
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  const SCRIPT_URL = (document.currentScript && document.currentScript.src) || 'beams.js';
   const S = 10;       // svg units per cell
   const RW = 9;       // width of the ring of emitter and receiver slots
   const COLORS = ['#ff4f64', '#ffc83a', '#3cb6ff'];
@@ -613,7 +659,7 @@
     board: $('board'), level: $('level'), levelLabel: $('level-label'), newGame: $('new-game'),
     undo: $('undo'), restart: $('restart'), hint: $('hint'),
     name: $('name'), time: $('time'), left: $('left'), leftStat: $('left-stat'), par: $('par'),
-    best: $('best'), bestStat: $('best-stat'), status: $('status'), result: $('result'),
+    best: $('best'), bestStat: $('best-stat'), status: $('status'), result: $('result'), building: $('building'),
     tabs: [...document.querySelectorAll('.tab')],
   };
 
@@ -628,6 +674,7 @@
   let lastEval = null;
   let lastBeams = [];
   let genToken = 0;
+  let pendingHint = null;   // a hint shown but not applied yet: { cell, mirror, text }
   let hideResult = () => {};
   const timer = Gamebox.timer(() => { els.time.textContent = Gamebox.formatTime(timer.seconds()); });
   const layers = {};
@@ -643,6 +690,8 @@
 
   const used = () => countPlaced(placed);
   const started = () => !!puzzle && !won && (history.length > 0 || used() > 0);
+  // Errors only show once the player has made a move.
+  const moved = () => history.length > 0 || used() > 0;
 
   // ---------- svg helpers
 
@@ -683,6 +732,18 @@
     el('line', { x1, y1, x2, y2, class: 'm-back' }, g);
     el('line', { x1, y1, x2, y2, class: 'm-face' }, g);
     if (!fixed) el('circle', { cx, cy, r: 0.75, class: 'pivot' }, g);
+    return g;
+  }
+
+  // A red ring round a target hit by the wrong colour, with a small x badge:
+  // the target's own colour and shape stay in plain view.
+  function errorMark(cx, cy, r) {
+    const g = el('g', { class: 'err' }, layers.errs);
+    el('circle', { cx, cy, r, class: 'err-ring' }, g);
+    const bx = cx + r * 0.72;
+    const by = cy - r * 0.72;
+    el('circle', { cx: bx, cy: by, r: 1.55, class: 'err-badge' }, g);
+    el('path', { d: `M${bx - 0.7} ${by - 0.7} L${bx + 0.7} ${by + 0.7} M${bx + 0.7} ${by - 0.7} L${bx - 0.7} ${by + 0.7}`, class: 'err-x' }, g);
     return g;
   }
 
@@ -737,7 +798,7 @@
       // A housing with its lens on the side that faces the grid.
       el('path', { d: `M${cx - 3.1} ${cy + 3.2} L${cx - 3.1} ${cy - 0.6} L${cx - 1.5} ${cy - 3} L${cx + 1.5} ${cy - 3} L${cx + 3.1} ${cy - 0.6} L${cx + 3.1} ${cy + 3.2} Z`, class: 'housing' }, body);
       el('rect', { x: cx - 1.4, y: cy - 3.8, width: 2.8, height: 1.3, rx: 0.6, class: 'lens' }, body);
-      glyph(e.color, cx + DC[d] * 0.4, cy + DR[d] * 0.4, 1.4, g, 'emit-glyph');
+      glyph(e.color, cx + DC[d] * 0.5, cy + DR[d] * 0.5, 2.1, g, 'emit-glyph');
     }
     layers.receivers = el('g', { class: 'receivers' }, svg);
     layers.crystals = el('g', { class: 'crystals' }, svg);
@@ -749,6 +810,9 @@
     }
     layers.mirrors = el('g', { class: 'player-mirrors' }, svg);
     layers.targetEls = new Map();
+    layers.errEls = new Map();
+    // Error marks sit above the beams, so a beam crossing a target never hides one.
+    layers.errs = el('g', { class: 'errs' });
     for (const t of targets(puzzle)) {
       let g;
       if (t.cell != null) {
@@ -758,21 +822,23 @@
         el('circle', { cx, cy, r: 4.2, class: 'halo' }, g);
         el('path', { d: `M${cx} ${cy - 4} L${cx + 4} ${cy} L${cx} ${cy + 4} L${cx - 4} ${cy} Z`, class: 'gem' }, g);
         el('path', { d: `M${cx - 2.2} ${cy - 1.8} L${cx} ${cy - 4} L${cx + 1} ${cy - 3}`, class: 'glint' }, g);
-        glyph(t.color, cx, cy, 1.25, g, 'tglyph');
-        el('path', { d: `M${cx - 2.4} ${cy - 2.4} L${cx + 2.4} ${cy + 2.4} M${cx + 2.4} ${cy - 2.4} L${cx - 2.4} ${cy + 2.4}`, class: 'cross' }, g);
+        glyph(t.color, cx, cy, 1.9, g, 'tglyph');
+        layers.errEls.set(t.key, errorMark(cx, cy, 4.6));
       } else {
         const cx = at(t.slot[1]);
         const cy = at(t.slot[0]);
         g = el('g', { class: `target receiver c${t.color}`, style: `--beam:${COLORS[t.color]}` }, layers.receivers);
         el('circle', { cx, cy, r: 4.4, class: 'halo' }, g);
-        el('circle', { cx, cy, r: 3.4, class: 'socket' }, g);
-        el('circle', { cx, cy, r: 2.3, class: 'gem' }, g);
-        glyph(t.color, cx, cy, 1.25, g, 'tglyph');
-        el('path', { d: `M${cx - 2} ${cy - 2} L${cx + 2} ${cy + 2} M${cx + 2} ${cy - 2} L${cx - 2} ${cy + 2}`, class: 'cross' }, g);
+        el('circle', { cx, cy, r: 3.9, class: 'socket' }, g);
+        el('circle', { cx, cy, r: 3, class: 'gem' }, g);
+        glyph(t.color, cx, cy, 1.9, g, 'tglyph');
+        layers.errEls.set(t.key, errorMark(cx, cy, 4.2));
       }
       layers.targetEls.set(t.key, g);
     }
+    svg.appendChild(layers.errs);
     layers.cursor = el('rect', { width: S - 0.4, height: S - 0.4, rx: 1.8, class: 'cursor' }, svg);
+    layers.hintMark = el('rect', { width: S - 0.8, height: S - 0.8, rx: 1.8, class: 'hint-mark' }, svg);
     layers.flash = el('g', { class: 'flashes' }, svg);
     const hits = el('g', { class: 'hits' }, svg);
     for (let i = 0; i < n * n; i++) {
@@ -803,26 +869,36 @@
     ev.trace.beams.forEach((b, k) => {
       const pts = b.points.map(([R, C]) => `${at(C).toFixed(2)},${at(R).toFixed(2)}`).join(' ');
       const g = el('g', { class: `beam c${b.color}${fromMove && keys[k] !== lastBeams[k] ? ' fresh' : ''}`, style: `--beam:${COLORS[b.color]}` }, layers.beams);
-      for (const cls of ['glow', 'core', 'hot', 'flow']) {
-        el('polyline', cls === 'flow' ? { points: pts, class: cls } : { points: pts, class: cls, pathLength: 100 }, g);
+      // 'pat' cuts each colour's own dash pattern into the core (no pathLength, so it keeps its scale).
+      for (const cls of ['glow', 'core', 'hot', 'pat', 'flow']) {
+        el('polyline', cls === 'flow' || cls === 'pat' ? { points: pts, class: cls } : { points: pts, class: cls, pathLength: 100 }, g);
       }
     });
     lastBeams = keys;
     // Targets.
     let newlyLit = false;
     let newError = false;
-    for (const [key, s] of ev.status) {
+    const showErrors = moved();
+    const shown = (st) => (st === 'error' && !showErrors ? 'dark' : st);
+    for (const [key, raw] of ev.status) {
+      const s = shown(raw);
       const g = layers.targetEls.get(key);
-      const before = lastEval ? lastEval.status.get(key) : s;
+      const before = lastEval ? shown(lastEval.status.get(key)) : s;
       g.classList.toggle('lit', s === 'lit');
       g.classList.toggle('error', s === 'error');
+      layers.errEls.get(key).classList.toggle('on', s === 'error');
       if (s === 'lit' && before !== 'lit') newlyLit = true;
       if (s === 'error' && before !== 'error') newError = true;
     }
     lastEval = ev;
-    // Cursor.
+    // Cursor and the pending hint's cell.
     layers.cursor.setAttribute('x', RW + (cursor % n) * S + 0.2);
     layers.cursor.setAttribute('y', RW + Math.floor(cursor / n) * S + 0.2);
+    layers.hintMark.classList.toggle('on', !!pendingHint);
+    if (pendingHint) {
+      layers.hintMark.setAttribute('x', RW + (pendingHint.cell % n) * S + 0.4);
+      layers.hintMark.setAttribute('y', RW + Math.floor(pendingHint.cell / n) * S + 0.4);
+    }
     // Pills and buttons.
     els.name.textContent = mode === 'daily' ? `Daily #${Gamebox.dayNumber(dailyDate)}` : `${LEVEL_LABEL[puzzle.level] || ''} ${n}×${n}`;
     els.left.textContent = String(puzzle.supply - used());
@@ -835,9 +911,11 @@
     els.undo.disabled = won || !history.length;
     els.restart.disabled = won || !used();
     els.hint.disabled = won;
-    els.status.textContent = !won && ev.errors
+    const errText = !won && showErrors && ev.errors
       ? `${ev.errors === 1 ? 'A target is' : `${ev.errors} targets are`} hit by the wrong colour.`
       : '';
+    els.status.textContent = pendingHint && !won ? pendingHint.text : errText;
+    els.status.classList.toggle('bad', !pendingHint && !!errText);
     els.board.setAttribute('aria-label', `Board, ${ev.lit} of ${ev.total} targets lit, ${puzzle.supply - used()} mirrors left`);
     return { ev, newlyLit, newError };
   }
@@ -857,6 +935,7 @@
       return false;
     }
     if (!timer.running) timer.start();
+    pendingHint = null;
     placed[i] = to;
     history.push({ i, from, to, hint: !!opts.hint });
     const { ev, newlyLit, newError } = render(true);
@@ -876,6 +955,7 @@
   function undo() {
     if (won || !history.length) return;
     const step = history.pop();
+    pendingHint = null;
     if (step.restart) placed = step.prev.slice();
     else placed[step.i] = step.from;
     Gamebox.sound('move');
@@ -883,10 +963,10 @@
     persist();
   }
 
-  async function restart() {
+  // Restart clears every mirror at once; Undo brings them back.
+  function restart() {
     if (won || !used()) return;
-    const ok = await Gamebox.confirm({ title: 'Clear all mirrors?', message: 'Every mirror you placed is taken off the board. Undo brings them back.', ok: 'Clear' });
-    if (!ok) return;
+    pendingHint = null;
     history.push({ restart: true, prev: placed.slice() });
     placed = placed.map(() => '');
     Gamebox.sound('clear');
@@ -894,15 +974,34 @@
     persist();
   }
 
+  // Two steps: the first press marks the cell and says what is wrong there,
+  // the second applies it. Only an applied hint counts.
   function giveHint() {
     if (won || !puzzle) return;
+    if (pendingHint) {
+      const h = pendingHint;
+      moveCursor(h.cell, false);
+      flash(h.cell);
+      // Counted before the move, so a hint that solves the puzzle already counts.
+      hints++;
+      if (setCell(h.cell, h.mirror, { hint: true })) {
+        if (!won) Gamebox.sound('flag');
+      } else {
+        hints--;
+        pendingHint = null;
+        render();
+      }
+      return;
+    }
     const h = Beams.hint(puzzle, placed);
     if (!h) return;
-    hints++;
+    const cur = placed[h.cell] || '';
+    h.text = !h.mirror ? 'The marked mirror is in the way. Press Hint again to remove it.'
+      : cur ? 'The marked mirror faces the wrong way. Press Hint again to flip it.'
+      : 'A mirror belongs on the marked cell. Press Hint again to place it.';
+    pendingHint = h;
+    Gamebox.sound('tap');
     moveCursor(h.cell, false);
-    flash(h.cell);
-    Gamebox.sound('flag');
-    if (!setCell(h.cell, h.mirror, { hint: true })) persist();
   }
 
   function flash(i) {
@@ -957,7 +1056,7 @@
     if (daily) lines.push('A new puzzle arrives tomorrow.');
     const actions = daily
       ? [{ label: 'Play practice', primary: true, onClick: () => setMode('practice') }]
-      : [{ label: 'New puzzle', primary: true, onClick: () => newPractice(true) }];
+      : [{ label: 'New game', primary: true, onClick: () => newPractice(true) }];
     actions.push({ label: 'View board', onClick: () => hideResult() });
     const today = daily && Gamebox.dailyToday();
     hideResult = Gamebox.showResult(els.result, {
@@ -981,6 +1080,7 @@
     history = Array.isArray(data.history) ? data.history : [];
     hints = data.hints || 0;
     won = false;
+    pendingHint = null;
     cursor = Math.min(cursor, size - 1);
     timer.reset(data.secs || 0);
     buildBoard();
@@ -993,16 +1093,42 @@
     }
   }
 
-  // Generating a hard puzzle can take a moment on a slow phone: paint first.
-  function generateThen(make, done) {
+  // Generating a hard puzzle can take a second on a slow phone. A worker (this
+  // same script) does it off the page's thread; without workers the search runs
+  // here in slices of about a frame. Either way "Building puzzle…" shows meanwhile.
+  let genWorker = null;
+  function generateThen(level, seed, done) {
     const token = ++genToken;
+    if (genWorker) { genWorker.terminate(); genWorker = null; }
     els.board.classList.add('busy');
-    setTimeout(() => {
+    const shown = setTimeout(() => { if (token === genToken) els.building.hidden = false; }, 120);
+    const finish = (p) => {
       if (token !== genToken) return;
-      const p = make();
+      clearTimeout(shown);
       els.board.classList.remove('busy');
+      els.building.hidden = true;
       done(p);
-    }, 30);
+    };
+    const inPage = () => {
+      if (token !== genToken) return;
+      const gen = Beams.generator(level, seed == null ? Math.random : Gamebox.rng(seed));
+      const slice = () => {
+        if (token !== genToken) return;
+        const t0 = performance.now();
+        let r;
+        do r = gen.step(1); while (r === undefined && performance.now() - t0 < 12);
+        if (r === undefined) setTimeout(slice, 0); else finish(r);
+      };
+      setTimeout(slice, 30);
+    };
+    let w = null;
+    try { w = new Worker(SCRIPT_URL); } catch (_) { w = null; }
+    if (!w) { inPage(); return; }
+    genWorker = w;
+    const drop = () => { w.terminate(); if (genWorker === w) genWorker = null; };
+    w.onmessage = (e) => { drop(); finish(e.data.puzzle); };
+    w.onerror = (e) => { e.preventDefault(); drop(); inPage(); };
+    w.postMessage({ level, seed });
   }
 
   async function newPractice(skipConfirm = false) {
@@ -1013,7 +1139,7 @@
     }
     const level = els.level.value;
     store.set('level', level);
-    generateThen(() => Beams.generate(level), (p) => {
+    generateThen(level, null, (p) => {
       if (mode !== 'practice') return;
       load({ puzzle: p });
       persist();
@@ -1025,7 +1151,7 @@
     dailyDate = today;
     const saved = store.get('daily');
     if (saved && saved.date === today && validPuzzle(saved.puzzle)) { load(saved); return; }
-    generateThen(() => Beams.daily(Gamebox.rng(Gamebox.dailySeed('beams', today))), (p) => {
+    generateThen('medium', Gamebox.dailySeed('beams', today), (p) => {
       if (mode !== 'daily') return;
       p.level = 'medium';
       load({ puzzle: p });

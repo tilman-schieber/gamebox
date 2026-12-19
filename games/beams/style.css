@@ -73,6 +73,13 @@
 .beam .glow { stroke: var(--beam); stroke-width: 3.4; opacity: 0.5; filter: url(#bw-glow); }
 .beam .core { stroke: var(--beam); stroke-width: 1.15; }
 .beam .hot { stroke: #fff; stroke-width: 0.38; opacity: 0.75; }
+.beam .pat { stroke: #0b0f18; stroke-width: 1.5; stroke-linecap: butt; opacity: 0; }
+/* Each colour has its own pattern, so beams are told apart without colour:
+   red solid, yellow long dashes, blue dots. */
+.beam.c1 .pat { stroke-dasharray: 0.9 2.6; opacity: 1; }
+.beam.c2 .pat { stroke-dasharray: 1.5 1; opacity: 1; }
+.beam.fresh .pat { animation: pat-in 0.35s ease-out both; }
+@keyframes pat-in { from { opacity: 0; } }
 .beam .flow { stroke: #fff; stroke-width: 0.8; opacity: 0.45; stroke-dasharray: 0.6 3.4; animation: flow 1.6s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -4; } }
 
@@ -88,18 +95,20 @@
 .target .halo { fill: var(--beam); opacity: 0; filter: url(#bw-soft); transition: opacity 0.25s ease; }
 .target .gem { fill: #0d121d; stroke: var(--beam); stroke-width: 0.6; transition: fill 0.2s ease; }
 .target .socket { fill: #0d121d; stroke: #3a4660; stroke-width: 0.5; }
-.target .tglyph { fill: var(--beam); opacity: 0.85; transition: fill 0.2s ease; }
+.target .tglyph { fill: var(--beam); transition: fill 0.2s ease; }
 .target .glint { fill: none; stroke: #fff; stroke-width: 0.45; stroke-linecap: round; opacity: 0; }
-.target .cross { fill: none; stroke: #fff; stroke-width: 0.7; stroke-linecap: round; opacity: 0; }
+.err { opacity: 0; pointer-events: none; }
+.err.on { opacity: 1; animation: err-pop 0.3s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes err-pop { from { transform: scale(1.4); opacity: 0; } }
+.err-ring { fill: none; stroke: #ff3b3b; stroke-width: 0.7; stroke-dasharray: 1.4 0.9; }
+.err-badge { fill: #ff3b3b; stroke: #0d121d; stroke-width: 0.35; }
+.err-x { fill: none; stroke: #fff; stroke-width: 0.5; stroke-linecap: round; }
 
 .target.lit .halo { opacity: 0.75; }
 .target.lit .gem { fill: var(--beam); stroke: #fff; stroke-width: 0.4; }
-.target.lit .tglyph { fill: #0d121d; opacity: 0.7; }
+.target.lit .tglyph { fill: #0d121d; opacity: 0.8; }
 .target.lit .glint { opacity: 0.9; }
 
-.target.error .gem { fill: #0d121d; stroke-dasharray: 1 0.8; }
-.target.error .tglyph { opacity: 0.35; }
-.target.error .cross { opacity: 1; }
 .target.error { animation: wobble 0.4s ease; transform-box: fill-box; transform-origin: center; }
 @keyframes wobble { 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
 
@@ -112,10 +121,45 @@
 .cursor { fill: none; stroke: var(--focus); stroke-width: 0.7; opacity: 0; pointer-events: none; }
 .board.kbd .cursor { opacity: 1; }
 
+.hint-mark { fill: rgb(255 255 255 / 0.08); stroke: #fff; stroke-width: 0.6; stroke-dasharray: 1.2 0.8; opacity: 0; pointer-events: none; }
+.hint-mark.on { opacity: 1; animation: hint-pulse 1.2s ease-in-out infinite; }
+@keyframes hint-pulse { 50% { stroke-opacity: 0.4; } }
+
 .flash { fill: none; stroke: #fff; stroke-width: 0.8; animation: flash 1.2s ease-out both; pointer-events: none; }
 @keyframes flash { 0%, 50% { opacity: 1; } 100% { opacity: 0; } }
 
 .board.busy { opacity: 0.6; transition: opacity 0.2s ease; }
+.board:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.building {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.building[hidden] { display: none; }
+.building-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgb(10 14 22 / 0.85);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+}
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 3px solid rgb(255 255 255 / 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* A solved board: the beams flare once. */
 .board.won .beam .glow { animation: flare 1s ease-in-out 2; }
@@ -129,13 +173,15 @@
 
 .actions { display: flex; justify-content: center; gap: 8px; }
 
-.status { font-size: 1rem; color: var(--danger); }
+.status { font-size: 1rem; }
+.status.bad { color: var(--danger); }
 
 @media (prefers-reduced-motion: reduce) {
   .beam .flow { animation: none; opacity: 0.25; }
   .beam.fresh .core, .beam.fresh .glow, .beam.fresh .hot { animation: none; stroke-dasharray: none; }
-  .player-mirrors .mirror, .target.error, #left-stat.shake, .board.won .beam .glow { animation: none; }
-  .flash { animation: none; }
+  .player-mirrors .mirror, .target.error, .err.on, #left-stat.shake, .board.won .beam .glow { animation: none; }
+  .flash, .hint-mark.on, .beam.fresh .pat { animation: none; }
+  .spinner { animation-duration: 2s; }
   .target .halo, .target .gem, .target .tglyph { transition: none; }
 }
 

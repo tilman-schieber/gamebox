@@ -32,7 +32,7 @@
           <option value="hard">Hard · 10 × 10</option>
         </select>
       </label>
-      <button id="new-game" class="btn" type="button">New puzzle</button>
+      <button id="new-game" class="btn" type="button">New game</button>
     </div>
 
     <div class="stats">
@@ -44,7 +44,8 @@
     </div>
 
     <div class="board-wrap">
-      <div id="board" class="board" aria-label="Beamwork board"></div>
+      <div id="board" class="board" tabindex="0" aria-label="Beamwork board"></div>
+      <div id="building" class="building" role="status" hidden><span class="building-pill"><span class="spinner" aria-hidden="true"></span>Building puzzle…</span></div>
       <div id="result" class="result-card" role="status" hidden></div>
     </div>
 
@@ -55,8 +56,8 @@
     </div>
 
     <p class="status" id="status" aria-live="polite"></p>
-    <p class="help">Light every target with a beam of its own colour. Crystals inside the grid light up when a beam passes through; sockets on the rim light up when a beam leaves the grid there. A beam that touches a target of another colour turns it into an error. Walls stop beams, mirrors turn them, and beams of different colours may cross.</p>
-    <p class="help">Tap an empty cell to place a mirror: tap again to flip it, once more to take it away. Bolted mirrors can't be moved. You have a limited number of mirrors; solve with no more than par for a perfect score. Keys: arrows move, <kbd>Space</kbd> cycles, <kbd>/</kbd> and <kbd>\</kbd> place a mirror, <kbd>Delete</kbd> clears, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>H</kbd> hint, <kbd>R</kbd> restart, <kbd>N</kbd> new puzzle. Hinted solves don't set a best time.</p>
+    <p class="help">Light every target with a beam of its own colour. Crystals inside the grid light up when a beam passes through; sockets on the rim light up when a beam leaves the grid there. A beam that touches a target of another colour turns it into an error. Walls stop beams, mirrors turn them, and beams of different colours may cross. Each colour has its own shape (red circle, yellow triangle, blue square) and its own beam pattern (solid, dashed, dotted).</p>
+    <p class="help">Tap an empty cell to place a mirror: tap again to flip it, once more to take it away. Bolted mirrors can't be moved. You have a limited number of mirrors; solve with no more than par for a perfect score. Keys: arrows move, <kbd>Space</kbd> cycles, <kbd>/</kbd> and <kbd>\</kbd> place a mirror, <kbd>Delete</kbd> clears, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>H</kbd> hint (press twice: the first shows where, the second applies it), <kbd>R</kbd> restart (undoable), <kbd>N</kbd> new game. Hinted solves don't set a best time.</p>
   </main>
 
   <script src="beams.js"></script>
