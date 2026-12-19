@@ -56,8 +56,6 @@
       <div id="result" class="result-card" role="status" hidden></div>
     </div>
 
-    <p class="status" id="status" aria-live="polite"></p>
-
     <div class="actions">
       <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
       <button id="restart" class="btn ghost" type="button" disabled>Restart</button>
@@ -65,8 +63,11 @@
       <button id="symbols" class="btn ghost" type="button" aria-pressed="false" title="Show a symbol on each colour">Symbols</button>
     </div>
 
-    <p class="help">Gather each colour into a column of its own. Slide a row one step left or right: drag it sideways, or tap the arrows at its ends. A block pushed off one side comes back on the other, and any block with a gap below it falls. Blocks never rise, so plan ahead; par is the fewest moves possible.</p>
-    <p class="help">Keys: <kbd>↑</kbd> <kbd>↓</kbd> pick a row, <kbd>←</kbd> <kbd>→</kbd> slide it, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>R</kbd> restart, <kbd>H</kbd> hint, <kbd>N</kbd> new game. Restart and undo are free; hinted solves don't set a best time.</p>
+    <p class="status" id="status" aria-live="polite"></p>
+
+    <p class="help">Gather each colour into a column of its own. Slide a row one step left or right: drag it sideways, or tap the arrows at its ends. A block pushed off one side comes back on the other, and any block with a gap below it falls. Blocks never rise, so plan ahead; par is the fewest moves possible. On Easy, an arrow fades when its slide would leave a board that can't be sorted.</p>
+    <p class="help">Hint shows the next best slide; press it again to play it. Stuck? Undo, or press Hint twice to go back to the last board that can still be sorted.</p>
+    <p class="help">Keys: <kbd>↑</kbd> <kbd>↓</kbd> pick a row, <kbd>←</kbd> <kbd>→</kbd> slide it, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>R</kbd> restart, <kbd>H</kbd> hint, <kbd>N</kbd> new game. Restart, undo and stepping back are free; a played hint means no best time.</p>
   </main>
 
   <script src="tumble.js"></script>

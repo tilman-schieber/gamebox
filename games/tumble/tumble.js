@@ -17,17 +17,36 @@
 (function () {
   'use strict';
 
-  // Width, height, colours, blocks per colour and the par range of each level.
+  // Board shapes: width, height, colours, blocks per colour and par range.
+  // Each shape has its own solver table; a level deals from one or more shapes.
   const LEVELS = {
     easy: { w: 4, h: 5, k: 3, per: 3, min: 3, max: 5 },
+    'easy-tall': { w: 4, h: 6, k: 3, per: 3, min: 3, max: 5 },
+    'easy-pairs': { w: 5, h: 4, k: 4, per: 2, min: 3, max: 5 },
     medium: { w: 5, h: 5, k: 4, per: 3, min: 6, max: 9 },
     hard: { w: 5, h: 6, k: 4, per: 4, min: 10, max: 12 },
   };
+  // Easy alone has only about 100 boards, so it mixes three shapes.
+  const SHAPES = {
+    easy: ['easy', 'easy-tall', 'easy-pairs'],
+    medium: ['medium'],
+    hard: ['hard'],
+  };
   const DAILY_LEVEL = 'medium';
+  // Bump when the rules or the search change, so saved tables are rebuilt.
+  const TABLE_VERSION = 1;
 
   const Tumble = {
     LEVELS,
+    SHAPES,
     DAILY_LEVEL,
+    TABLE_VERSION,
+
+    /** The shape a new game of a level uses. */
+    pickShape(levelName, rng = Math.random) {
+      const list = SHAPES[levelName];
+      return list[Math.floor(rng() * list.length)];
+    },
 
     /** The board after sliding row r by d (+1 right, -1 left), or null if nothing changes. */
     slide(cols, r, d) {
@@ -258,6 +277,46 @@
       return null;
     },
 
+    /** Moves [r, d] that leave a board that can no longer be sorted. */
+    deadMoves(table, cols) {
+      return Tumble.moves(cols).filter(([r, d]) => Tumble.par(table, Tumble.slide(cols, r, d)) < 0);
+    },
+
+    /**
+     * How many boards back in `history` (oldest first) the last one that can
+     * still be sorted is, counting `cols` itself as 0; -1 if none is.
+     */
+    stepsBack(table, cols, history) {
+      if (Tumble.par(table, cols) >= 0) return 0;
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (Tumble.par(table, history[i].cols) >= 0) return history.length - i;
+      }
+      return -1;
+    },
+
+    /** A table as plain data for storage: the keys at each depth, comma-joined. */
+    packTable(table, level) {
+      const byDepth = [];
+      for (const [k, d] of table) (byDepth[d] = byDepth[d] || []).push(k);
+      return { v: Tumble.tableTag(level), n: table.size, d: Array.from(byDepth, (ks) => (ks || []).join(',')) };
+    },
+
+    /** The table back from packTable's data, or null if it is stale or broken. */
+    unpackTable(data, level) {
+      if (!data || data.v !== Tumble.tableTag(level) || !Array.isArray(data.d)) return null;
+      const table = new Map();
+      data.d.forEach((s, d) => {
+        if (typeof s === 'string' && s) for (const k of s.split(',')) table.set(k, d);
+      });
+      if (table.size !== data.n) return null;
+      for (const g of Tumble.goals(level)) if (table.get(Tumble.canon(g)) !== 0) return null;
+      return table;
+    },
+
+    tableTag(level) {
+      return `${TABLE_VERSION}:${level.w}x${level.h}:${level.k}x${level.per}`;
+    },
+
     /** A full shortest solution as a list of [r, d]. */
     solve(table, cols) {
       const out = [];
@@ -372,6 +431,7 @@
     arrowsRight: $('arrows-right'),
     result: $('result'),
     status: $('status'),
+    play: $('play'),
     undo: $('undo'),
     restart: $('restart'),
     hint: $('hint'),
@@ -380,10 +440,11 @@
   };
 
   let mode = 'practice';   // 'daily' | 'practice'
-  let game = null;         // { level, start, cols, par, moves, hints, status, history: [{ cols, moves }] }
+  let game = null;         // { level, shape, start, cols, par, moves, hints, status, history: [{ cols, moves }] }
   let ids = null;          // a block id for every block, same shape as game.cols
   let blockEls = new Map();
   let selRow = 0;
+  let keyRow = false;      // the row marker is showing for the arrow keys
   let dailyDate = null;
   let token = 0;           // bumps on every load, so a slow table cannot load a stale game
   let anims = [];
@@ -391,23 +452,34 @@
   let drag = null;
   let doneBefore = 0;
   let hideResult = () => {};
+  let pendingHint = null;  // the hint shown by a first press of Hint: { type: 'move', r, d } | { type: 'back', steps }
   const timer = Gamebox.timer(renderTime);
 
-  // ---------- solver tables: built once per level, a few milliseconds per frame
+  // ---------- solver tables: built once per shape, a few milliseconds per frame,
+  // and kept in storage so later visits skip the build (hard takes seconds on a slow phone)
 
   const tables = {};
   const ready = {};
+  const CACHE_MIN = 1000;  // smaller tables build in a blink
 
   function tableFor(name) {
     if (!tables[name]) {
+      const L = LEVELS[name];
+      const saved = Tumble.unpackTable(store.get(`table-${name}`), L);
+      if (saved) {
+        ready[name] = saved;
+        tables[name] = Promise.resolve(saved);
+        return tables[name];
+      }
       tables[name] = new Promise((resolve) => {
-        const b = Tumble.tableBuilder(LEVELS[name]);
+        const b = Tumble.tableBuilder(L);
         const run = () => {
           const t0 = performance.now();
           while (!b.step(30)) {
             if (performance.now() - t0 > 12) { setTimeout(run, 0); return; }
           }
           ready[name] = b.dist;
+          if (b.dist.size >= CACHE_MIN) store.set(`table-${name}`, Tumble.packTable(b.dist, L));
           resolve(b.dist);
         };
         run();
@@ -416,8 +488,8 @@
     return tables[name];
   }
 
-  const level = () => LEVELS[game.level];
-  const table = () => (game ? ready[game.level] : null);
+  const level = () => LEVELS[game.shape];
+  const table = () => (game ? ready[game.shape] : null);
 
   // ---------- storage
 
@@ -432,19 +504,22 @@
     return !!game && game.status === 'playing' && (game.moves > 0 || game.history.length > 0);
   }
 
-  function newGame(levelName, cols, par) {
-    return { level: levelName, start: cols, cols, par, moves: 0, hints: 0, status: 'playing', history: [] };
+  function newGame(levelName, shape, cols, par) {
+    return { level: levelName, shape, start: cols, cols, par, moves: 0, hints: 0, status: 'playing', history: [] };
   }
 
   function fromSave(s) {
-    if (!s || !LEVELS[s.level]) return null;
-    const L = LEVELS[s.level];
+    if (!s || !SHAPES[s.level]) return null;
+    // Saves from before easy had several shapes carry no shape: it was the level's own.
+    const shape = s.shape === undefined ? s.level : s.shape;
+    if (!SHAPES[s.level].includes(shape)) return null;
+    const L = LEVELS[shape];
     if (!Tumble.validBoard(s.start, L) || !Tumble.validBoard(s.cols, L)) return null;
     if (!Number.isInteger(s.par) || s.par < 0) return null;
     const history = (Array.isArray(s.history) ? s.history : [])
       .filter((h) => h && Tumble.validBoard(h.cols, L) && Number.isInteger(h.moves));
     const g = {
-      level: s.level, start: s.start, cols: s.cols, par: s.par,
+      level: s.level, shape, start: s.start, cols: s.cols, par: s.par,
       moves: Number(s.moves) || 0, hints: Number(s.hints) || 0, status: 'playing', history,
     };
     if (Tumble.isSolved(g.cols, L.k)) g.status = 'won';
@@ -460,6 +535,8 @@
   function build() {
     const L = level();
     finishAnims();
+    pendingHint = null;
+    keyRow = false;
     els.well.style.setProperty('--w', L.w);
     els.well.style.setProperty('--h', L.h);
     els.well.classList.remove('won');
@@ -478,7 +555,8 @@
         b.className = 'arrow';
         b.dataset.r = r;
         b.dataset.d = d;
-        b.setAttribute('aria-label', `Slide row ${L.h - r} from the top ${d < 0 ? 'left' : 'right'}`);
+        b.dataset.label = `Slide row ${L.h - r} from the top ${d < 0 ? 'left' : 'right'}`;
+        b.setAttribute('aria-label', b.dataset.label);
         b.innerHTML = d < 0
           ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>'
           : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>';
@@ -531,20 +609,58 @@
     });
 
     const playing = game.status === 'playing';
-    let top = 0;
-    for (const col of game.cols) top = Math.max(top, col.length);
+    const t = table();
+    const top = topRow();
+    selRow = Math.min(selRow, top - 1);
+    // Easy dims the arrows whose slide would leave a board that cannot be sorted.
+    const dead = new Set(playing && t && game.level === 'easy'
+      ? Tumble.deadMoves(t, game.cols).map(([r, d]) => `${r},${d}`)
+      : []);
+    const hinted = pendingHint && pendingHint.type === 'move' ? `${pendingHint.r},${pendingHint.d}` : '';
     for (const b of [...els.arrowsLeft.children, ...els.arrowsRight.children]) {
-      b.disabled = !playing || Number(b.dataset.r) >= top;
+      const r = Number(b.dataset.r);
+      const id = `${r},${b.dataset.d}`;
+      b.disabled = !playing || r >= top;
+      const doomed = !b.disabled && dead.has(id);
+      b.classList.toggle('doomed', doomed);
+      b.classList.toggle('hinted', id === hinted);
+      b.setAttribute('aria-label', `${b.dataset.label}${doomed ? ' (no way to sort after it)' : ''}`);
     }
+    els.well.classList.toggle('show-row', !!hinted || keyRow);
     els.rowMark.style.setProperty('--r', L.h - 1 - selRow);
     els.undo.disabled = !playing || !game.history.length;
     els.restart.disabled = !playing || game.moves === 0;
-    els.hint.disabled = !playing || !table();
+    els.hint.disabled = !playing || !t;
+    els.hint.classList.toggle('pending', !!pendingHint);
 
-    const t = table();
-    els.status.textContent = playing && t && Tumble.par(t, game.cols) < 0
-      ? 'No way to sort this any more. Undo, or tap Hint to step back.'
-      : '';
+    renderStatus(playing && t && Tumble.par(t, game.cols) < 0);
+  }
+
+  /** The highest row with a block in it, plus one (at least 1). */
+  function topRow() {
+    let top = 1;
+    for (const col of game.cols) top = Math.max(top, col.length);
+    return top;
+  }
+
+  function renderStatus(stuck) {
+    const text = pendingHint ? pendingHint.text : stuck ? 'stuck' : '';
+    // Rebuild only on change, so the Undo button keeps focus and nothing is read out twice.
+    if (els.status.dataset.text === text) return;
+    els.status.dataset.text = text;
+    els.status.textContent = '';
+    if (text !== 'stuck') {
+      els.status.textContent = text;
+      return;
+    }
+    // A one-tap way out, right where the bad news is.
+    els.status.append('No way to sort this any more. ');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn status-undo';
+    b.textContent = 'Undo';
+    b.addEventListener('click', undo);
+    els.status.append(b);
   }
 
   function renderTime() {
@@ -621,6 +737,7 @@
     const next = Tumble.slide(game.cols, r, d);
     if (!next) { Gamebox.sound('error'); return false; }
     finishAnims();
+    pendingHint = null;
     const nextIds = Tumble.slide(ids, r, d);
     const landed = animate(ids, nextIds, r, d);
     game.history.push({ cols: game.cols, moves: game.moves });
@@ -647,6 +764,7 @@
   }
 
   function restore(snap) {
+    pendingHint = null;
     game.cols = snap.cols;
     game.moves = snap.moves;
     buildBlocks();
@@ -673,32 +791,43 @@
     render();
   }
 
+  /** Hint in two steps: the first press shows what to do, the second does it. */
   function hint() {
     const t = table();
     if (!game || game.status !== 'playing' || !t) return;
-    game.hints++;
-    const m = Tumble.hint(t, game.cols);
-    if (!m) {
-      // Stuck: step back to the last board that can still be sorted.
-      finishAnims();
-      while (game.history.length && Tumble.par(t, game.cols) < 0) restore(game.history.pop());
-      Gamebox.toast('Back to a board that can still be sorted');
-      Gamebox.sound('move');
-      persist();
-      render();
+    if (pendingHint) {
+      const h = pendingHint;
+      pendingHint = null;
+      if (h.type === 'move') {
+        // Only a hint that is played counts (no best time).
+        game.hints++;
+        selRow = h.r;
+        play(h.r, h.d);
+      } else {
+        // Stepping back is only undo, so it costs nothing.
+        finishAnims();
+        while (game.history.length && Tumble.par(t, game.cols) < 0) restore(game.history.pop());
+        Gamebox.sound('move');
+        persist();
+        render();
+      }
       return;
     }
-    const [r, d] = m;
-    selRow = r;
-    els.well.classList.add('show-row');
-    render();
-    const side = d < 0 ? els.arrowsLeft : els.arrowsRight;
-    const btn = side.children[level().h - 1 - r];
-    btn.classList.remove('hinted');
-    void btn.offsetWidth;
-    btn.classList.add('hinted');
+    const m = Tumble.hint(t, game.cols);
+    if (m) {
+      const [r, d] = m;
+      selRow = r;
+      pendingHint = { type: 'move', r, d, text: `Slide the marked row ${d < 0 ? 'left' : 'right'}. Press Hint again to do it.` };
+    } else {
+      const n = Tumble.stepsBack(t, game.cols, game.history);
+      if (n <= 0) return;
+      pendingHint = {
+        type: 'back',
+        text: `No way to sort this any more. Press Hint again to go back ${n} move${n === 1 ? '' : 's'}, to the last board that can.`,
+      };
+    }
     Gamebox.sound('pop');
-    persist();
+    render();
   }
 
   // ---------- the end
@@ -772,7 +901,7 @@
     build();
     if (game.status === 'won') els.well.classList.add('won');
     render();
-    if (!ready[game.level]) tableFor(game.level).then(() => { if (game === g) render(); });
+    if (!ready[game.shape]) tableFor(game.shape).then(() => { if (game === g) render(); });
   }
 
   function waiting() {
@@ -781,6 +910,7 @@
     hideResult();
     els.result.hidden = true;
     els.status.textContent = 'Stacking blocks…';
+    els.status.dataset.text = 'Stacking blocks…';
   }
 
   async function newPractice() {
@@ -794,12 +924,13 @@
     const name = els.level.value;
     store.set('level', name);
     const my = ++token;
-    if (!ready[name]) waiting();
-    const t = await tableFor(name);
+    const rng = Gamebox.rng((Math.random() * 4294967296) >>> 0);
+    const shape = Tumble.pickShape(name, rng);
+    if (!ready[shape]) waiting();
+    const t = await tableFor(shape);
     if (my !== token || mode !== 'practice') return;
-    const seed = (Math.random() * 4294967296) >>> 0;
-    const p = Tumble.generate(t, LEVELS[name], Gamebox.rng(seed));
-    load(newGame(name, p.cols, p.par));
+    const p = Tumble.generate(t, LEVELS[shape], rng);
+    load(newGame(name, shape, p.cols, p.par));
     Gamebox.sound('deal');
     persist();
   }
@@ -819,7 +950,7 @@
     const t = await tableFor(DAILY_LEVEL);
     if (my !== token || mode !== 'daily') return;
     const p = Tumble.generate(t, LEVELS[DAILY_LEVEL], Gamebox.rng(Gamebox.dailySeed('tumble', today)));
-    load(newGame(DAILY_LEVEL, p.cols, p.par));
+    load(newGame(DAILY_LEVEL, DAILY_LEVEL, p.cols, p.par));
     persist();
   }
 
@@ -938,14 +1069,16 @@
     if (game && game.status === 'playing' && e.key.startsWith('Arrow')) {
       // Arrow keys on the mode tabs or buttons stay with the board.
       e.preventDefault();
-      const top = Math.max(1, ...game.cols.map((c) => c.length));
-      if (!els.well.classList.contains('show-row')) {
-        els.well.classList.add('show-row');
-        selRow = Math.min(selRow, top - 1);
-      } else if (e.key === 'ArrowUp') selRow = Math.min(top - 1, selRow + 1);
-      else if (e.key === 'ArrowDown') selRow = Math.max(0, selRow - 1);
-      if (e.key === 'ArrowLeft') play(selRow, -1);
+      // The marker stays on rows that have blocks, even after the top row empties.
+      const top = topRow();
+      selRow = Math.min(selRow, top - 1);
+      // The first up or down press only shows the marker.
+      const shown = keyRow || els.well.classList.contains('show-row');
+      if (e.key === 'ArrowUp') { if (shown) selRow = Math.min(top - 1, selRow + 1); }
+      else if (e.key === 'ArrowDown') { if (shown) selRow = Math.max(0, selRow - 1); }
+      else if (e.key === 'ArrowLeft') play(selRow, -1);
       else if (e.key === 'ArrowRight') play(selRow, 1);
+      keyRow = true;
       render();
       return;
     }
@@ -953,12 +1086,21 @@
     else if (k === 'h') hint();
     else if (k === 'r') restart();
     else if (k === 'n' && mode === 'practice') newPractice();
-    else if (k === 'escape') els.well.classList.remove('show-row');
+    else if (k === 'escape') {
+      if (pendingHint) { pendingHint = null; render(); }
+      hideRow();
+    }
   });
+
+  function hideRow() {
+    if (!keyRow) return;
+    keyRow = false;
+    if (game) render();
+  }
 
   // A tap or click hides the keyboard row marker again.
   document.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'mouse' || !e.target.closest('.arrow')) els.well.classList.remove('show-row');
+    if (e.pointerType !== 'mouse' || !e.target.closest('.arrow')) hideRow();
   });
 
   els.newGame.addEventListener('click', newPractice);
@@ -981,7 +1123,7 @@
 
   setSymbols(store.get('symbols') === true);
   const savedLevel = store.get('level');
-  if (LEVELS[savedLevel]) els.level.value = savedLevel;
+  if (SHAPES[savedLevel]) els.level.value = savedLevel;
   const param = Gamebox.param('mode');
   setMode(param === 'daily' || param === 'practice' ? param : (store.get('mode') === 'daily' ? 'daily' : 'practice'));
 })();

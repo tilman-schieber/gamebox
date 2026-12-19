@@ -7,7 +7,7 @@
 .board-wrap { position: relative; border-radius: 16px; }
 
 .play {
-  --gutter: 34px;
+  --gutter: 44px;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -102,7 +102,9 @@
 .block[data-c="1"] { --b: #f3a093; --b-dark: #d97a6c; }
 .block[data-c="2"] { --b: #f4d272; --b-dark: #d6ad42; }
 .block[data-c="3"] { --b: #8cc3ef; --b-dark: #5f9bd2; }
-.block[data-c="4"] { --b: #c4abee; --b-dark: #9a7fd0; }
+/* Violet is darker than the blue, so the two stay apart under protanopia and
+   deuteranopia too (simulated CIEDE2000 distance 16 and 13, was 4.5 and 0.6). */
+.block[data-c="4"] { --b: #8f82da; --b-dark: #6c5fc2; }
 
 .face {
   position: relative;
@@ -187,12 +189,29 @@
 .arrow:disabled { opacity: 0.18; cursor: default; }
 .arrow:focus-visible { outline-offset: -2px; }
 
-.arrow.hinted { animation: hinted 1.4s ease-out; }
+.arrow.doomed:not(.hinted) { opacity: 0.3; }
+
+/* The arrow a hint points at, until it is played. */
+.arrow.hinted {
+  color: var(--on-accent);
+  background: var(--focus);
+  animation: hinted 1.2s ease-in-out infinite alternate;
+}
 
 @keyframes hinted {
-  0%, 20%, 40%, 60% { color: var(--on-accent); background: var(--focus); }
-  10%, 30%, 50% { color: var(--text-strong); background: var(--highlight); }
-  100% { background: transparent; }
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--focus) 45%, transparent); }
+  to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--focus) 0%, transparent); }
+}
+
+/* ---------- status line under the buttons ---------- */
+
+.status { font-size: 1rem; }
+
+.status-undo {
+  margin-left: 4px;
+  padding: 6px 16px;
+  min-height: 40px;
+  vertical-align: middle;
 }
 
 /* ---------- win: a little hop across the board ---------- */
@@ -215,11 +234,10 @@
 @media (prefers-reduced-motion: reduce) {
   .row-mark, .col, .face, .arrow { transition: none; }
   .well.won .face, .arrow.hinted { animation: none; }
-  .arrow.hinted { color: var(--on-accent); background: var(--focus); }
 }
 
 @media (max-width: 520px) {
-  .play { --gutter: 30px; gap: 2px; }
+  .play { gap: 2px; }
   .controls { gap: 8px; }
   .controls .btn { padding: 9px 12px; }
   .controls select { padding: 9px 28px 9px 10px; background-position: right 9px center; }
@@ -228,3 +246,6 @@
 
 /* Stars on the result card. */
 .result-badge { color: #e9b23a; letter-spacing: 0.06em; }
+
+/* Hint is waiting for its second press. */
+.actions .btn.pending { box-shadow: inset 0 0 0 2px var(--focus); }

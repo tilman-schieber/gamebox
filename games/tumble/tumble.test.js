@@ -100,12 +100,12 @@ test('preds lists exactly the boards that slide into a board', () => {
 });
 
 test('the table agrees with a forward search, solvable or not', () => {
-  for (const name of ['easy', 'medium']) {
+  for (const name of ['easy', 'easy-pairs', 'medium']) {
     const L = LEVELS[name];
     const table = tableOf(name);
     const rng = Gamebox.rng(17);
     // Unsolvable medium boards make the reference search exhaust everything: keep those few.
-    for (let n = 0; n < (name === 'easy' ? 150 : 25); n++) {
+    for (let n = 0; n < (name === 'medium' ? 25 : 150); n++) {
       const s = randomBoard(L, rng);
       const par = bfsPar(s, L.k);
       assert.strictEqual(T.par(table, s), par);
@@ -193,4 +193,60 @@ test('stars: three at par, fewer with spare moves', () => {
   assert.strictEqual(T.stars(9, 6), 1);
   assert.strictEqual(T.stars(14, 12), 2);
   assert.strictEqual(T.stars(17, 12), 1);
+});
+
+test('each level deals from its own shapes, easy from several', () => {
+  for (const [name, shapes] of Object.entries(T.SHAPES)) {
+    for (const s of shapes) assert.ok(LEVELS[s], s);
+    const rng = Gamebox.rng(3);
+    for (let i = 0; i < 20; i++) assert.ok(shapes.includes(T.pickShape(name, rng)));
+  }
+  const seen = new Set();
+  const rng = Gamebox.rng(8);
+  for (let i = 0; i < 60; i++) seen.add(T.pickShape('easy', rng));
+  assert.strictEqual(seen.size, T.SHAPES.easy.length);
+  const boards = T.SHAPES.easy.reduce((n, s) => n + T.candidates(tableOf(s), LEVELS[s]).length, 0);
+  assert.ok(boards >= 400, `easy has ${boards} boards`);
+});
+
+test('dead moves are exactly the slides into unsolvable boards', () => {
+  const L = LEVELS.easy;
+  const table = tableOf('easy');
+  const rng = Gamebox.rng(21);
+  let some = 0;
+  for (let n = 0; n < 30; n++) {
+    const { cols } = T.generate(table, L, rng);
+    const dead = T.deadMoves(table, cols).map(String);
+    some += dead.length;
+    for (const [r, d] of T.moves(cols)) {
+      assert.strictEqual(dead.includes(String([r, d])), T.par(table, T.slide(cols, r, d)) < 0);
+    }
+    // A hint is never a dead move.
+    assert.ok(!dead.includes(String(T.hint(table, cols))));
+  }
+  assert.ok(some > 0);
+});
+
+test('stepsBack finds the last board that can still be sorted', () => {
+  const table = tableOf('easy');
+  const { cols } = T.generate(table, LEVELS.easy, Gamebox.rng(4));
+  assert.strictEqual(T.stepsBack(table, cols, []), 0);
+  const [r, d] = T.deadMoves(table, cols)[0];
+  const bad = T.slide(cols, r, d);
+  const history = [{ cols, moves: 0 }];
+  assert.strictEqual(T.stepsBack(table, bad, history), 1);
+  const worse = T.slide(bad, ...T.moves(bad)[0]) || bad;
+  assert.strictEqual(T.stepsBack(table, worse, [...history, { cols: bad, moves: 1 }]), 2);
+  assert.strictEqual(T.stepsBack(table, bad, []), -1);
+});
+
+test('a packed table comes back the same, and stale or broken data is refused', () => {
+  const L = LEVELS.medium;
+  const table = tableOf('medium');
+  const data = JSON.parse(JSON.stringify(T.packTable(table, L)));
+  assert.deepStrictEqual([...T.unpackTable(data, L).entries()].sort(), [...table.entries()].sort());
+  assert.strictEqual(T.unpackTable(data, LEVELS.hard), null);
+  assert.strictEqual(T.unpackTable({ ...data, v: 'old' }, L), null);
+  assert.strictEqual(T.unpackTable({ ...data, d: data.d.slice(0, -1) }, L), null);
+  assert.strictEqual(T.unpackTable(null, L), null);
 });
