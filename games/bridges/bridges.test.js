@@ -143,3 +143,58 @@ test('validPuzzle rejects broken saves', () => {
   assert.strictEqual(B.validPuzzle({ ...p, islands: p.islands.map((s, i) => (i ? s : { ...s, v: s.v + 1 })) }), null);
   assert.strictEqual(B.validPuzzle({ ...p, islands: [...p.islands, { ...p.islands[0] }] }), null);
 });
+
+test('countSolutions gives up past its budget', () => {
+  const sq = B.analyze({ n: 5, islands: [{ r: 0, c: 0, v: 3 }, { r: 0, c: 2, v: 3 }, { r: 2, c: 0, v: 3 }, { r: 2, c: 2, v: 3 }] });
+  assert.strictEqual(B.countSolutions(sq, 2, 1), -1);
+  assert.strictEqual(B.countSolutions(sq, 2, 1000), 2);
+});
+
+test('Medium and Hard puzzles need look-ahead, Hard several times', () => {
+  let medium = 0;
+  let hard = 0;
+  const N = 12;
+  for (let s = 1; s <= N; s++) {
+    const pm = B.analyze(B.generate('medium', seeded(s * 31)));
+    if (!B.deduce(pm).solved) medium++;
+    const ph = B.analyze(B.generate('hard', seeded(s * 37)));
+    const res = B.deduce(ph, { trial: true });
+    assert.ok(res.solved);
+    if (res.trials >= 2) hard++;
+    // Easy stays solvable by the basic rules alone.
+    assert.ok(B.deduce(B.analyze(B.generate('easy', seeded(s)))).solved);
+  }
+  assert.ok(medium >= N - 1, `medium needing look-ahead: ${medium}/${N}`);
+  assert.ok(hard >= N - 2, `hard needing two or more: ${hard}/${N}`);
+});
+
+test('validHistory keeps only steps that undo cleanly', () => {
+  const p = B.generate('easy', seeded(9));
+  const P = B.analyze(p);
+  const b = new Array(P.edges.length).fill(0);
+  b[0] = 1;
+  const h = [{ e: 0, from: 0, to: 1 }];
+  assert.deepStrictEqual(B.validHistory(P, h, b), h);
+  // A wrong `to`, bad values or an index out of range drop the step and all before it.
+  assert.deepStrictEqual(B.validHistory(P, [{ e: 0, from: 0, to: 2 }], b), []);
+  assert.deepStrictEqual(B.validHistory(P, [{ e: 0, from: 5, to: 1 }], b), []);
+  assert.deepStrictEqual(B.validHistory(P, [{ e: 0, from: 0, to: 1 }, { e: 99, from: 0, to: 1 }], b), []);
+  assert.deepStrictEqual(B.validHistory(P, [{ e: 1, from: 0, to: 1 }, ...h], b), h);
+  // A restart: the board must be empty after it, and the saved board valid.
+  const empty = b.map(() => 0);
+  const clear = [...h, { clear: b.slice() }];
+  assert.deepStrictEqual(B.validHistory(P, clear, empty), clear);
+  assert.deepStrictEqual(B.validHistory(P, [{ clear: b.slice() }], b), []);
+  assert.deepStrictEqual(B.validHistory(P, [{ clear: [7] }], empty), []);
+  assert.deepStrictEqual(B.validHistory(P, 'junk', b), []);
+  // Hint steps keep their flag; unknown fields are dropped.
+  assert.deepStrictEqual(B.validHistory(P, [{ e: 0, from: 0, to: 1, hint: true, x: 1 }], b), [{ e: 0, from: 0, to: 1, hint: true }]);
+});
+
+test('describeChange tells a screen reader what happened', () => {
+  const P = B.analyze({ n: 5, islands: [{ r: 0, c: 0, v: 1 }, { r: 0, c: 2, v: 2 }, { r: 0, c: 4, v: 1 }] });
+  assert.strictEqual(B.describeChange(P, [1, 0], 0),
+    'Bridge between 1 (row 1, column 1) and 2 (row 1, column 3): 1 bridge. Island 1 complete.');
+  assert.match(B.describeChange(P, [2, 0], 0), /2 bridges\. Island 1 has too many\. Island 2 complete\./);
+  assert.match(B.describeChange(P, [0, 0], 0), /: none\.$/);
+});

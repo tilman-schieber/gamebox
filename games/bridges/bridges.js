@@ -11,11 +11,13 @@
 (function () {
   'use strict';
 
+  // loop: chance to close a loop; double: chance of a double bridge.
+  // Medium and Hard look through up to `pick` puzzles for one that needs
+  // `want` look-ahead steps (trying a bridge and seeing it fail).
   const LEVELS = {
-    easy: { n: 7, islands: [9, 12], trial: false, label: 'Easy' },
-    medium: { n: 9, islands: [16, 20], trial: true, label: 'Medium' },
-    // Hard looks through a few puzzles for one that needs a look-ahead step.
-    hard: { n: 12, islands: [28, 34], trial: true, label: 'Hard', pick: 10 },
+    easy: { n: 7, islands: [9, 12], trial: false, loop: 0.35, double: 0.4, label: 'Easy' },
+    medium: { n: 9, islands: [16, 20], trial: true, loop: 0.35, double: 0.25, label: 'Medium', pick: 60, want: 1 },
+    hard: { n: 12, islands: [26, 32], trial: true, loop: 0.35, double: 0.2, label: 'Hard', pick: 50, want: 3 },
   };
   const LEVEL_IDS = Object.keys(LEVELS);
   // Directions in the order up, right, down, left.
@@ -281,14 +283,16 @@
    * Solve by deduction. With `trial`, also tries each remaining value of each
    * edge and rules it out if the basic rules then hit a contradiction.
    * `start` (optional) gives lower bounds, e.g. the player's bridges.
-   * Returns { ok, solved, lo, hi }.
+   * Returns { ok, solved, lo, hi, trials }, trials counting the look-ahead
+   * steps that were needed (0 when the basic rules alone get there).
    */
   function deduce(P, opts = {}) {
     const { lo, hi } = startBounds(P);
     if (opts.start) {
       for (let e = 0; e < lo.length; e++) lo[e] = Math.max(lo[e], Math.min(opts.start[e] || 0, hi[e]));
     }
-    if (!propagate(P, lo, hi)) return { ok: false, solved: false, lo, hi };
+    if (!propagate(P, lo, hi)) return { ok: false, solved: false, lo, hi, trials: 0 };
+    let trials = 0;
     if (opts.trial) {
       let progress = true;
       while (progress && !full(lo, hi)) {
@@ -301,7 +305,8 @@
             l[e] = h[e] = x;
             if (propagate(P, l, h)) continue;
             if (x === lo[e]) lo[e]++; else hi[e]--;
-            if (!propagate(P, lo, hi)) return { ok: false, solved: false, lo, hi };
+            trials++;
+            if (!propagate(P, lo, hi)) return { ok: false, solved: false, lo, hi, trials };
             progress = true;
             break;
           }
@@ -309,14 +314,20 @@
       }
     }
     const solved = full(lo, hi) && isSolved(P, Array.from(lo));
-    return { ok: true, solved, lo, hi };
+    return { ok: true, solved, lo, hi, trials };
   }
 
-  /** Number of solutions, counting no further than `limit`. */
-  function countSolutions(P, limit = 2) {
+  /**
+   * Number of solutions, counting no further than `limit`. With a `budget`
+   * (search steps), returns -1 if the search would take longer than that.
+   */
+  function countSolutions(P, limit = 2, budget = Infinity) {
     let found = 0;
+    let steps = 0;
     const go = (lo, hi) => {
-      if (found >= limit || !propagate(P, lo, hi)) return;
+      if (found >= limit || steps > budget) return;
+      steps++;
+      if (!propagate(P, lo, hi)) return;
       let pick = -1;
       for (let e = 0; e < lo.length; e++) if (lo[e] !== hi[e]) { pick = e; break; }
       if (pick < 0) {
@@ -332,7 +343,7 @@
     };
     const { lo, hi } = startBounds(P);
     go(lo, hi);
-    return found;
+    return steps > budget && found < limit ? -1 : found;
   }
 
   // ---------------------------------------------------------------- generator
@@ -380,7 +391,7 @@
           const j = idAt.get(rr * n + cc);
           const key = i < j ? `${i},${j}` : `${j},${i}`;
           // Closing a loop now and then makes for less tree-like puzzles.
-          if (k >= 2 && !links.has(key) && rand() < 0.35) options.push({ k, j });
+          if (k >= 2 && !links.has(key) && rand() < L.loop) options.push({ k, j });
           break;
         }
         if (cell) break;
@@ -395,7 +406,7 @@
         j = isl.length;
         add(r + DR[d] * o.k, c + DC[d] * o.k);
       }
-      links.set(i < j ? `${i},${j}` : `${j},${i}`, rand() < 0.4 ? 2 : 1);
+      links.set(i < j ? `${i},${j}` : `${j},${i}`, rand() < L.double ? 2 : 1);
     }
     if (isl.length < L.islands[0]) return null;
     const v = new Array(isl.length).fill(0);
@@ -406,25 +417,36 @@
     }
     const puzzle = { n, islands: isl.map((s, i) => ({ r: s.r, c: s.c, v: v[i] })) };
     const P = analyze(puzzle);
-    const res = deduce(P, { trial: L.trial });
-    if (!res.solved) return null;
-    return { n, level, islands: P.islands.map(({ r, c, v: val }) => ({ r, c, v: val })), solution: Array.from(res.lo) };
+    let res = deduce(P);
+    if (!res.solved) {
+      // Most layouts the basic rules cannot finish have several solutions;
+      // a quick count rules those out before the slower look-ahead solver.
+      if (!L.trial || countSolutions(P, 2, 400) !== 1) return null;
+      res = deduce(P, { trial: true });
+      if (!res.solved) return null;
+    }
+    return {
+      puzzle: { n, level, islands: P.islands.map(({ r, c, v: val }) => ({ r, c, v: val })), solution: Array.from(res.lo) },
+      trials: res.trials,
+    };
   }
 
   /** A new puzzle: { n, level, islands, solution } (solution per edge of analyze()). */
   function generate(level = 'medium', rand = Math.random) {
     if (!LEVELS[level]) level = 'medium';
-    const pick = LEVELS[level].pick || 1;
+    const { pick = 1, want = 0 } = LEVELS[level];
+    // Look through up to `pick` puzzles and keep the one needing the most
+    // look-ahead steps, stopping early once one needs `want` of them.
     let found = null;
-    for (let attempt = 0, kept = 0; attempt < 2000 && kept < pick; attempt++) {
+    for (let attempt = 0, kept = 0; attempt < 5000 && kept < pick; attempt++) {
       const p = generateOnce(level, rand);
       if (!p) continue;
       kept++;
-      found = p;
-      if (pick > 1 && !deduce(analyze(p)).solved) break;
+      if (!found || p.trials > found.trials) found = p;
+      if (found.trials >= want) break;
     }
     if (!found) throw new Error('no puzzle');
-    return found;
+    return found.puzzle;
   }
 
   // ---------------------------------------------------------------- game state
@@ -491,10 +513,66 @@
     return p;
   }
 
+  /** True when a position has valid counts and no crossing bridges. */
+  function validPosition(P, bridges) {
+    if (!Array.isArray(bridges) || bridges.length !== P.edges.length) return false;
+    for (let e = 0; e < bridges.length; e++) {
+      const b = bridges[e];
+      if (b !== 0 && b !== 1 && b !== 2) return false;
+      if (b && blockedBy(P, bridges, e).length) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The part of a saved undo history that leads to `bridges`: steps are
+   * { e, from, to } (with an optional hint flag) or { clear: [bridges] }.
+   * Walking back from the current position, every step must undo cleanly to
+   * a valid position; anything older than a step that does not is dropped.
+   */
+  function validHistory(P, h, bridges) {
+    if (!Array.isArray(h) || !validPosition(P, bridges)) return [];
+    const cur = bridges.slice();
+    let k = h.length;
+    while (k > 0) {
+      const s = h[k - 1];
+      if (!s || typeof s !== 'object') break;
+      if (Array.isArray(s.clear)) {
+        if (cur.some((b) => b) || !validPosition(P, s.clear)) break;
+        for (let e = 0; e < cur.length; e++) cur[e] = s.clear[e];
+      } else {
+        const { e, from, to } = s;
+        if (!Number.isInteger(e) || e < 0 || e >= cur.length) break;
+        if (![0, 1, 2].includes(from) || to !== cur[e] || from === to) break;
+        cur[e] = from;
+        if (from && blockedBy(P, cur, e).length) break;
+      }
+      k--;
+    }
+    return h.slice(k).map((s) => (Array.isArray(s.clear)
+      ? { clear: s.clear.slice() }
+      : { e: s.e, from: s.from, to: s.to, ...(s.hint ? { hint: true } : {}) }));
+  }
+
+  /** Text for a screen reader after a bridge between islands a and b changed. */
+  function describeChange(P, bridges, e) {
+    const E = P.edges[e];
+    const deg = degrees(P, bridges);
+    const name = (i) => `${P.islands[i].v} (row ${P.islands[i].r + 1}, column ${P.islands[i].c + 1})`;
+    const count = bridges[e];
+    let text = `Bridge between ${name(E.a)} and ${name(E.b)}: ${count ? `${count} bridge${count === 1 ? '' : 's'}` : 'none'}.`;
+    for (const i of [E.a, E.b]) {
+      const v = P.islands[i].v;
+      if (deg[i] === v) text += ` Island ${v} complete.`;
+      else if (deg[i] > v) text += ` Island ${v} has too many.`;
+    }
+    return text;
+  }
+
   const Bridges = {
     LEVELS, LEVEL_IDS, analyze, degrees, reach, blockedBy, isSolved,
     startBounds, propagate, deduce, countSolutions, generate, newGame, fromPuzzle,
-    cycleValue, hint, validPuzzle,
+    cycleValue, hint, validPuzzle, validPosition, validHistory, describeChange,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -509,6 +587,7 @@
   const R = 4.1;            // island radius
   const GAP = 1.2;          // half the distance between double bridges
   const DRAG_MIN = 4.5;     // units a drag must travel before it aims somewhere
+  const HIT = 7;            // a touch this close to an island's centre picks it
   const HISTORY_KEEP = 200;
 
   const store = Gamebox.init({
@@ -535,6 +614,7 @@
     bestStat: $('best-stat'),
     result: $('result'),
     status: $('status'),
+    announce: $('announce'),
     tabs: [...document.querySelectorAll('.tab')],
   };
 
@@ -549,6 +629,7 @@
   let drag = null;
   let fresh = -1;           // edge to animate on the next render
   let flash = null;         // { edges, cls } to flash on the next render
+  let pendingHint = null;   // a hint shown but not applied yet: { e, value, kind }
   let hideResult = () => {};
   let svg = null;
   let layers = {};
@@ -580,7 +661,7 @@
     if (!s || !Bridges.validPuzzle(s.puzzle)) return null;
     const g = Bridges.fromPuzzle(s.puzzle);
     const b = s.bridges;
-    if (!Array.isArray(b) || b.length !== g.P.edges.length || !b.every((x) => x === 0 || x === 1 || x === 2)) return null;
+    if (!Bridges.validPosition(g.P, b)) return null;
     g.bridges = b.slice();
     g.moves = Number(s.moves) || 0;
     if (Bridges.isSolved(g.P, g.bridges)) g.status = 'won';
@@ -613,6 +694,7 @@
     }
     layers = {
       bridges: el('g', {}, svg),
+      hint: el('g', { class: 'hint-mark' }, svg),
       preview: el('g', { class: 'preview' }, svg),
       islands: el('g', {}, svg),
     };
@@ -662,9 +744,14 @@
       const g = el('g', { class: 'bridge' }, layers.bridges);
       if (e === fresh && !Gamebox.reducedMotion) g.classList.add('fresh');
       if (flash && flash.edges.includes(e)) g.classList.add(flash.cls);
+      if (pendingHint && pendingHint.kind === 'wrong' && pendingHint.e === e) g.classList.add('wrong');
       bridgeLines(e, count, g);
     });
     fresh = -1;
+    // A hint waiting for a second press: the bridge it means, dashed.
+    layers.hint.innerHTML = '';
+    if (pendingHint && pendingHint.kind === 'add') bridgeLines(pendingHint.e, pendingHint.value, layers.hint);
+    const hintEnds = pendingHint ? [P.edges[pendingHint.e].a, P.edges[pendingHint.e].b] : [];
     const deg = Bridges.degrees(P, bridges);
     let done = 0;
     islandEls.forEach((g, i) => {
@@ -675,13 +762,14 @@
       g.classList.toggle('armed', i === focus && armed);
       g.classList.toggle('selected', i === selected);
       g.classList.toggle('hinted', !!(flash && flash.islands && flash.islands.includes(i)));
+      g.classList.toggle('hint-end', hintEnds.includes(i));
       if (deg[i] === v) done++;
     });
     flash = null;
     els.done.textContent = `${done}/${P.islands.length}`;
     els.name.textContent = mode === 'daily'
       ? `Daily #${Gamebox.dayNumber(dailyDate)}`
-      : LEVELS[game.puzzle.level] ? LEVELS[game.puzzle.level].label : 'Practice';
+      : LEVELS[game.puzzle.level] ? `${LEVELS[game.puzzle.level].label} ${P.n}×${P.n}` : 'Practice';
     renderTime();
     const best = mode === 'practice' ? Gamebox.best(game.puzzle.level) : null;
     els.bestStat.hidden = best == null;
@@ -709,6 +797,22 @@
     els.status.textContent = text || '';
   }
 
+  // Bridge changes are spoken through a hidden live region, so the visible
+  // status line stays free for messages.
+  let announceTimer = 0;
+  function announce(text) {
+    clearTimeout(announceTimer);
+    els.announce.textContent = '';
+    // Set after a tick so the same words twice are still read out.
+    announceTimer = setTimeout(() => { els.announce.textContent = text; }, 30);
+  }
+
+  function clearHint() {
+    if (!pendingHint) return false;
+    pendingHint = null;
+    return true;
+  }
+
   // ---------- moves
 
   function setBridge(e, to, step) {
@@ -716,6 +820,7 @@
     const from = bridges[e];
     if (from === to) return;
     if (!timer.running) timer.start();
+    pendingHint = null;
     const before = Bridges.degrees(P, bridges);
     bridges[e] = to;
     game.moves++;
@@ -728,6 +833,7 @@
     if (!step || !step.hint) Gamebox.sound(completes ? 'pop' : to > from ? 'tap' : 'move');
     const all = P.islands.every((s, i) => deg[i] === s.v);
     if (!step || !step.hint) say(all ? 'Every number is met, but the islands are not all joined yet.' : '');
+    announce(Bridges.describeChange(P, bridges, e));
     persist();
   }
 
@@ -751,9 +857,11 @@
     if (step.clear) game.bridges = step.clear.slice();
     else game.bridges[step.e] = step.from;
     game.moves = Math.max(0, game.moves - 1);
+    pendingHint = null;
     Gamebox.sound('move');
     say('');
     render();
+    announce(step.clear ? 'Undo: bridges back.' : `Undo. ${Bridges.describeChange(game.P, game.bridges, step.e)}`);
     persist();
   }
 
@@ -763,27 +871,46 @@
     history.push({ clear: game.bridges.slice() });
     game.bridges = game.bridges.map(() => 0);
     game.moves++;
+    pendingHint = null;
     Gamebox.sound('clear');
-    say('');
+    say('Board cleared. Undo brings it back.');
     render();
     persist();
   }
 
+  // Hint in two steps: the first press shows what the hint is about, the
+  // second applies it. Only an applied hint counts.
   function showHint() {
     if (!game || game.status !== 'playing') return;
+    if (pendingHint) {
+      const h = pendingHint;
+      pendingHint = null;
+      hints++;
+      const E = game.P.edges[h.e];
+      flash = h.kind === 'wrong' ? { edges: [], islands: [E.a, E.b] } : { edges: [h.e], cls: 'hinted', islands: [] };
+      Gamebox.sound('pop');
+      say('');
+      setBridge(h.e, h.value, { e: h.e, from: game.bridges[h.e], to: h.value, hint: true });
+      return;
+    }
     const h = Bridges.hint(game.P, game.puzzle.solution, game.bridges);
     if (!h) return;
-    hints++;
-    const E = game.P.edges[h.e];
+    pendingHint = h;
+    const { P } = game;
+    const E = P.edges[h.e];
+    const a = P.islands[E.a].v;
+    const b = P.islands[E.b].v;
+    let text;
     if (h.kind === 'wrong') {
-      flash = { edges: [], islands: [E.a, E.b] };
-      say(h.value ? 'Too many bridges between these islands.' : 'No bridge belongs between these islands.');
+      text = h.value
+        ? `Too many bridges between this ${a} and ${b}.`
+        : `No bridge belongs between this ${a} and ${b}.`;
     } else {
-      flash = { edges: [h.e], cls: 'hinted', islands: [] };
-      say(`These islands need ${h.value === 2 ? 'two bridges' : 'a bridge'} between them.`);
+      text = `This ${a} and ${b} need ${h.value === 2 ? 'two bridges' : 'a bridge'} between them.`;
     }
-    Gamebox.sound('pop');
-    setBridge(h.e, h.value, { e: h.e, from: game.bridges[h.e], to: h.value, hint: true });
+    say(`${text} Press Hint again to ${h.kind === 'wrong' ? 'fix it' : 'build it'}.`);
+    Gamebox.sound('tap');
+    render();
   }
 
   // ---------- the end
@@ -802,6 +929,7 @@
       text: daily ? (info) => shareText(secs, info.dailyStreak) : null,
     });
     history = [];
+    pendingHint = null;
     selected = -1;
     armed = false;
     layers.preview.innerHTML = '';
@@ -847,6 +975,7 @@
     game = g;
     history = h;
     hints = usedHints;
+    pendingHint = null;
     timer.reset(secs);
     say('');
     build();
@@ -873,18 +1002,13 @@
     persist();
   }
 
-  function validHistory(h, edges) {
-    if (!Array.isArray(h)) return [];
-    return h.filter((s) => s && (Array.isArray(s.clear) ? s.clear.length === edges : Number.isInteger(s.e) && s.e >= 0 && s.e < edges));
-  }
-
   function loadDaily() {
     const today = Gamebox.today();
     dailyDate = today;
     const saved = store.get('daily');
     const g = saved && saved.date === today && fromSave(saved);
     if (g) {
-      load(g, validHistory(saved.history, g.P.edges.length), saved.secs || 0, saved.hints || 0);
+      load(g, Bridges.validHistory(g.P, saved.history, g.bridges), saved.secs || 0, saved.hints || 0);
       if (g.status === 'won') showEnd(null);
       return;
     }
@@ -898,7 +1022,7 @@
     const g = saved && fromSave(saved);
     if (g && g.status === 'playing' && LEVELS[g.puzzle.level]) {
       els.level.value = g.puzzle.level;
-      load(g, validHistory(saved.history, g.P.edges.length), saved.secs || 0, saved.hints || 0);
+      load(g, Bridges.validHistory(g.P, saved.history, g.bridges), saved.secs || 0, saved.hints || 0);
       return;
     }
     load(Bridges.newGame(level()));
@@ -923,13 +1047,24 @@
     return { x: ((e.clientX - rect.left) / rect.width) * size, y: ((e.clientY - rect.top) / rect.height) * size };
   }
 
+  // The island under a point: the nearest one within HIT of it, which is a
+  // little more than a cell, so small islands on big boards are easy to hit.
   function islandAt(pt) {
     const { P } = game;
-    const r = Math.floor(pt.y / CELL);
-    const c = Math.floor(pt.x / CELL);
-    if (r < 0 || c < 0 || r >= P.n || c >= P.n) return -1;
-    const i = P.at.get(r * P.n + c);
-    return i === undefined ? -1 : i;
+    const r0 = Math.floor(pt.y / CELL);
+    const c0 = Math.floor(pt.x / CELL);
+    let best = -1;
+    let bestD = HIT * HIT;
+    for (let r = r0 - 1; r <= r0 + 1; r++) {
+      for (let c = c0 - 1; c <= c0 + 1; c++) {
+        const i = r >= 0 && c >= 0 && r < P.n && c < P.n ? P.at.get(r * P.n + c) : undefined;
+        if (i === undefined) continue;
+        const s = P.islands[i];
+        const d = (pt.x - cx(s)) ** 2 + (pt.y - cy(s)) ** 2;
+        if (d < bestD) { bestD = d; best = i; }
+      }
+    }
+    return best;
   }
 
   // The possible link whose gap the point lies in (closest to its line).
@@ -941,8 +1076,8 @@
       const a = P.islands[E.a];
       const b = P.islands[E.b];
       const along = E.h ? pt.x : pt.y;
-      const lo = (E.h ? cx(a) : cy(a)) + R * 0.6;
-      const hi = (E.h ? cx(b) : cy(b)) - R * 0.6;
+      const lo = (E.h ? cx(a) : cy(a)) + R * 0.9;
+      const hi = (E.h ? cx(b) : cy(b)) - R * 0.9;
       if (along < lo || along > hi) return;
       let d = Math.abs(E.h ? pt.y - cy(a) : pt.x - cx(a));
       // Prefer the link that already has bridges where two cross.
@@ -952,11 +1087,11 @@
     return best;
   }
 
-  // Direction (0 up, 1 right, 2 down, 3 left) from island i towards a point.
-  function aim(i, pt) {
-    const s = game.P.islands[i];
-    const dx = pt.x - cx(s);
-    const dy = pt.y - cy(s);
+  // Direction (0 up, 1 right, 2 down, 3 left) of a drag from `start`
+  // (where it began, on or near an island) to a point.
+  function aim(start, pt) {
+    const dx = pt.x - start.x;
+    const dy = pt.y - start.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < DRAG_MIN) return -1;
     if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 1 : 3;
     return dy > 0 ? 2 : 0;
@@ -994,13 +1129,13 @@
     if (!game || game.status !== 'playing' || e.button > 0 || drag) return;
     els.board.classList.remove('keys');
     const pt = toUnits(e);
-    drag = { id: e.pointerId, from: islandAt(pt), edge: -1, moved: false };
+    drag = { id: e.pointerId, from: islandAt(pt), start: pt, edge: -1, moved: false };
     try { els.board.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
   });
 
   els.board.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id || drag.from < 0) return;
-    const d = aim(drag.from, toUnits(e));
+    const d = aim(drag.start, toUnits(e));
     if (d >= 0) drag.moved = true;
     const edge = d >= 0 ? game.P.nb[drag.from][d] : -1;
     if (edge !== drag.edge) {
@@ -1038,6 +1173,12 @@
   els.board.addEventListener('pointerup', (e) => endDrag(e, false));
   els.board.addEventListener('pointercancel', (e) => endDrag(e, true));
   els.board.addEventListener('contextmenu', (e) => e.preventDefault());
+  // The board lets the page scroll up and down (touch-action: pan-y), except
+  // when a touch starts on an island: that drag builds a bridge instead.
+  els.board.addEventListener('touchstart', (e) => {
+    if (!game || game.status !== 'playing' || !svg || e.touches.length !== 1) return;
+    if (islandAt(toUnits(e.touches[0])) >= 0) e.preventDefault();
+  }, { passive: false });
 
   // ---------- keyboard
 
