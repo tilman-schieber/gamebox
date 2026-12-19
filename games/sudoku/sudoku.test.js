@@ -193,17 +193,41 @@ test('9×9 generation is fast', () => {
   }
 });
 
-test('daily is the same for a date and follows the weekday difficulty', () => {
-  const key = '2026-12-14'; // a Monday
-  const day = Gamebox.weekday(key);
-  const a = S.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', key)), day);
-  const b = S.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', key)), day);
-  assert.deepStrictEqual(a.puzzle, b.puzzle);
-  assert.strictEqual(a.difficulty, 'easy');
-  assert.strictEqual(S.dailyDifficulty(6), 'hard');
-  assert.strictEqual(S.dailyDifficulty(0), 'hard');
-  const other = S.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', '2026-12-15')), 2);
-  assert.notDeepStrictEqual(other.puzzle, a.puzzle);
+test('three dailies a day: each difficulty has its own deterministic puzzle', () => {
+  const key = '2026-12-19';
+  const make = (d, k = key) => S.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', k, d)), d);
+  const puzzles = {};
+  for (const d of S.DAILY_LEVELS) {
+    const a = make(d);
+    assert.deepStrictEqual(make(d).puzzle, a.puzzle, `${d} is the same every time`);
+    assert.strictEqual(a.difficulty, d);
+    assert.strictEqual(a.puzzle.length, 9);
+    assert.strictEqual(S.countSolutions(S.clone(a.puzzle), 2), 1);
+    puzzles[d] = a;
+  }
+  assert.deepStrictEqual(S.DAILY_LEVELS, ['easy', 'medium', 'hard']);
+  assert.notDeepStrictEqual(puzzles.easy.puzzle, puzzles.medium.puzzle);
+  assert.notDeepStrictEqual(puzzles.medium.puzzle, puzzles.hard.puzzle);
+  assert.ok(puzzles.easy.clues > puzzles.medium.clues && puzzles.medium.clues > puzzles.hard.clues);
+  assert.strictEqual(S.grade(puzzles.hard.puzzle), 2);
+  assert.notDeepStrictEqual(make('hard', '2026-12-20').puzzle, puzzles.hard.puzzle, 'a new puzzle each day');
+});
+
+test('each daily difficulty is recorded once; the day counts once for the streak', () => {
+  let st = Gamebox.emptyStats();
+  const solve = (d, day, secs) => {
+    st = Gamebox.applyResult(st, { mode: `daily-${d}`, won: true, value: secs, daily: day, variant: d }, day).stats;
+  };
+  solve('hard', '2026-12-18', 400);
+  solve('easy', '2026-12-19', 120);
+  solve('hard', '2026-12-19', 500);
+  solve('hard', '2026-12-19', 300); // a replay of a recorded daily changes nothing
+  assert.strictEqual(st.modes['daily-hard'].played, 2);
+  assert.strictEqual(st.modes['daily-hard'].best, 400);
+  assert.strictEqual(st.modes['daily-easy'].played, 1);
+  assert.strictEqual(st.daily.won, 2, 'one win per day');
+  assert.strictEqual(st.daily.streak, 2);
+  assert.deepStrictEqual(Object.keys(st.daily.days['2026-12-19'].variants).sort(), ['easy', 'hard']);
 });
 
 test('mistakes lists entries that differ from the solution', () => {
@@ -216,14 +240,6 @@ test('mistakes lists entries that differ from the solution', () => {
   g[r1][c1] = solution[r1][c1];
   g[r2][c2] = (solution[r2][c2] % 4) + 1;
   assert.deepStrictEqual(S.mistakes(g, solution), [[r2, c2]]);
-});
-
-test('autoNotes fills the candidates of empty cells only', () => {
-  const { puzzle } = S.makePuzzle(9, 'medium', seeded(9));
-  const notes = S.autoNotes(puzzle);
-  puzzle.forEach((row, r) => row.forEach((v, c) => {
-    assert.deepStrictEqual(notes[r][c], v ? [] : S.candidates(puzzle, r, c));
-  }));
 });
 
 test('hint fixes a wrong entry first, then gives a forced cell', () => {

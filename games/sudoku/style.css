@@ -1,9 +1,39 @@
-/* Sudoku board and number pad. Layout and controls come from shared/base.css. */
+/* Sudoku board, tools and number pad. Layout and controls come from shared/base.css. */
 
 .container { max-width: 540px; }
 
-/* Daily hides the size and difficulty pickers (.controls label sets display). */
-.controls [hidden] { display: none; }
+/* No double-tap zoom and no grey tap flash while playing. */
+body { touch-action: manipulation; }
+.cell, .key, .tool, .tab { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+
+/* ---------- controls: mode tabs, daily difficulty, practice settings ---------- */
+
+.controls { gap: 10px 12px; }
+
+.levels .tab { display: inline-flex; align-items: center; gap: 4px; }
+.levels .tick { font-size: 0.85em; font-weight: 900; color: var(--focus); }
+.levels .tab[aria-pressed="true"] .tick { color: inherit; }
+
+/* ---------- the game: board, tools, pad, status ---------- */
+
+.game {
+  /* Height of everything around the board: header, controls, tools, pad. */
+  --chrome: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* As wide as the page allows, but narrow enough on short screens that
+     the tools and the pad still fit below the board without scrolling. */
+  width: min(100%, max(288px, 100dvh - var(--chrome)));
+  align-self: center;
+}
+
+.board-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 6px;
+  container-type: inline-size;
+}
 
 .board {
   --n: 9;
@@ -26,6 +56,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: none;
@@ -34,8 +65,9 @@
   color: var(--info);
   font: inherit;
   /* About half the width of a cell, so numbers scale with the board. */
-  font-size: calc(min(100vw - 48px, 500px) / var(--n) * 0.52);
+  font-size: calc(100cqi / var(--n) * 0.54);
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   user-select: none;
   transition: background-color 0.12s ease;
@@ -43,13 +75,8 @@
 
 .cell:focus-visible { outline-offset: -3px; }
 
-.cell.peer {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-}
-
-.cell.same {
-  background: color-mix(in srgb, var(--accent) 26%, var(--surface));
-}
+.cell.peer { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.cell.same { background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
 
 .cell.selected {
   background: var(--highlight);
@@ -64,94 +91,6 @@
 
 .cell.conflict { color: var(--danger); }
 
-/* Thick lines marking the boxes. */
-.box-line {
-  position: absolute;
-  background: var(--text-strong);
-  pointer-events: none;
-  z-index: 1;
-}
-
-.box-line.vertical {
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  transform: translateX(-50%);
-}
-
-.box-line.horizontal {
-  left: 0;
-  right: 0;
-  height: 3px;
-  transform: translateY(-50%);
-}
-
-/* ---------- number pad ---------- */
-
-.pad {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-}
-
-/* Pad keys are .btn.ghost buttons, squared up to fit a row. */
-.pad-btn {
-  font-size: 18px;
-  width: 42px;
-  height: 46px;
-  padding: 0;
-}
-
-.pad-btn:hover:not(:disabled) { background: var(--highlight); }
-
-.pad-clear { color: var(--danger); }
-
-@media (max-width: 520px) {
-  /* Shrink the buttons so the whole pad fits on one row. */
-  .pad { flex-wrap: nowrap; gap: 4px; }
-  .pad-btn { flex: 1 1 0; min-width: 0; max-width: 40px; height: 42px; font-size: 16px; }
-}
-
-/* ---------- pencil notes ---------- */
-
-.notes {
-  display: grid;
-  grid-template-columns: repeat(var(--note-cols), 1fr);
-  grid-template-rows: repeat(var(--note-rows), 1fr);
-  width: 100%;
-  height: 100%;
-  padding: 2px;
-  color: var(--text-muted);
-  /* A note is roughly a third of its slot in the mini grid. */
-  font-size: calc(min(100vw - 48px, 500px) / var(--n) / var(--note-cols) * 0.7);
-  font-weight: 600;
-  line-height: 1;
-}
-
-.notes span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* ---------- board wrapper (result card), tools ---------- */
-
-.board-wrap {
-  position: relative;
-  border-radius: 6px;
-}
-
-.tools {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: -6px;
-}
-
-.tools .btn { font-size: 14px; padding: 8px 14px; }
-
 /* Wrong numbers found by Check, until the next change. */
 .cell.wrong {
   color: var(--danger);
@@ -165,22 +104,217 @@
   0%, 40% { background: color-mix(in srgb, var(--focus) 45%, var(--surface)); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .cell.hinted { animation: none; }
-  .cell { transition: none; }
+/* Thick lines marking the boxes. */
+.box-line {
+  position: absolute;
+  background: var(--text-strong);
+  pointer-events: none;
+  z-index: 1;
 }
 
-/* Pad buttons dim once every copy of their number is placed. */
-.pad-btn.done { opacity: 0.4; }
+.box-line.vertical { top: 0; bottom: 0; width: 3px; transform: translateX(-50%); }
+.box-line.horizontal { left: 0; right: 0; height: 3px; transform: translateY(-50%); }
 
-/* In notes mode the pad numbers look like pencil marks. */
-.pad.notes-mode .pad-btn:not(.pad-clear) {
-  font-size: 14px;
+/* ---------- pencil notes ---------- */
+
+.notes {
+  display: grid;
+  grid-template-columns: repeat(var(--note-cols), 1fr);
+  grid-template-rows: repeat(var(--note-rows), 1fr);
+  width: 100%;
+  height: 100%;
+  padding: 1px;
+  color: var(--text-muted);
+  /* A note is roughly a third of its slot in the mini grid. */
+  font-size: calc(100cqi / var(--n) / var(--note-cols) * 0.78);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.notes span { display: flex; align-items: center; justify-content: center; }
+
+/* ---------- tools: Undo, Erase, Notes, Check, Hint ---------- */
+
+.tools {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  height: 52px;
+  padding: 4px 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.05s ease;
+}
+
+.tool svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool span { white-space: nowrap; }
+.tool:disabled { opacity: 0.4; cursor: default; }
+.tool:active:not(:disabled) { transform: translateY(1px); background: var(--highlight); }
+
+/* Notes on: a filled pencil on the accent colour. */
+.tool[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.tool[aria-pressed="true"] .pencil-body { fill: currentColor; }
+
+/* ---------- number pad ---------- */
+
+.pad {
+  --n: 9;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  gap: 5px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.key {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  height: 58px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--info);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s ease, opacity 0.15s ease, transform 0.05s ease;
+}
+
+.key-digit { font-size: 26px; font-weight: 600; }
+
+/* How many of this number are still to place. */
+.key-left {
+  min-height: 11px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.key:active:not(:disabled) { transform: scale(0.95); background: var(--highlight); }
+
+/* Every copy placed: dimmed and out of play. */
+.key.done, .key:disabled { opacity: 0.3; cursor: default; }
+
+/* Notes mode: the keys turn into pencil marks. */
+.pad.notes-mode .key {
+  border-style: dashed;
+  border-color: var(--accent);
+  background: var(--highlight);
+}
+
+.pad.notes-mode .key-digit {
+  font-size: 18px;
   font-weight: 500;
   color: var(--text-muted);
 }
 
+@media (hover: hover) {
+  .tool:hover:not(:disabled), .key:hover:not(:disabled) { border-color: var(--accent); }
+  .tool[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-hover); }
+}
+
+/* No sticky hover colour after a tap on touch screens. */
+@media (hover: none) {
+  .tab:hover:not([aria-pressed="true"]) { color: var(--text-muted); }
+}
+
+/* Hints and Check explain themselves here: a quiet line under the pad that
+   takes no room when empty, so nothing above it moves. */
+.game .status {
+  min-height: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* ---------- phones ---------- */
+
+/* ---------- wide screens: the pad sits beside the board ---------- */
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .container { max-width: 900px; }
+  .game {
+    --board: min(560px, max(380px, 100dvh - 300px));
+    width: 100%;
+    display: grid;
+    grid-template-columns: var(--board) minmax(0, 372px);
+    justify-content: center;
+    /* Tools, pad, status, then the rest of the board's height. */
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 28px;
+    row-gap: 12px;
+  }
+  .board-wrap { grid-row: 1 / -1; grid-column: 1; }
+  .tools, .pad, .game .status { grid-column: 2; }
+  /* A keypad shaped like a box: 3 × 3 for 9 × 9. */
+  .pad { grid-template-columns: repeat(var(--box-cols, 3), 1fr); gap: 8px; }
+  .key { height: auto; aspect-ratio: 4 / 3; border-radius: 12px; }
+  .key-digit { font-size: 32px; }
+  .key-left { font-size: 12px; }
+  .pad.notes-mode .key-digit { font-size: 22px; }
+  .tool { height: 58px; font-size: 13px; }
+  .game .status { align-self: start; min-height: 2.8em; }
+}
+
 @media (max-width: 520px) {
-  .tools { gap: 6px; }
-  .tools .btn { padding: 8px 10px; }
+  .game { --chrome: 372px; }
+  .container { gap: 10px; }
+  .header .logo { font-size: 1.8rem; }
+  .title-block { gap: 2px; }
+  .controls { gap: 6px; }
+  .controls .tab { font-size: 14px; padding: 6px 8px; }
+  /* The selects say what they are (9 × 9, Medium); their labels go. */
+  .controls .label-text { display: none; }
+  .controls select { font-size: 14px; padding: 6px 24px 6px 9px; background-position: right 8px center; }
+  .controls #new-game { font-size: 14px; padding: 7px 12px; }
+  .stat { padding: 4px 10px; }
+  .game { gap: 8px; }
+  .tools { gap: 5px; }
+  .pad { gap: 4px; }
+  .key { height: 54px; border-radius: 8px; }
+  .key-digit { font-size: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.hinted { animation: none; }
+  .cell, .key, .tool { transition: none; }
 }

@@ -17,15 +17,15 @@
     9: { easy: 40, medium: 32, hard: 26 },
   };
 
-  // Daily difficulty by weekday, Sunday first: easy early in the week, hard at the weekend.
-  const DAILY_DIFFICULTY = ['hard', 'easy', 'easy', 'medium', 'medium', 'medium', 'hard'];
+  // Three dailies a day, one per difficulty, all 9×9.
+  const DAILY_LEVELS = ['easy', 'medium', 'hard'];
 
   const UNITS = {}; // units(n) cache
 
   const Sudoku = {
     BOX,
     CLUES,
-    DAILY_DIFFICULTY,
+    DAILY_LEVELS,
 
     empty(n) {
       return Array.from({ length: n }, () => Array(n).fill(0));
@@ -280,13 +280,9 @@
       return last;
     },
 
-    /** Today's 9×9 daily: difficulty by weekday (0 = Sunday), puzzle from `rng`. */
-    dailyDifficulty(weekday) {
-      return DAILY_DIFFICULTY[weekday];
-    },
-
-    daily(rng, weekday) {
-      return { ...Sudoku.makePuzzle(9, DAILY_DIFFICULTY[weekday], rng), difficulty: DAILY_DIFFICULTY[weekday] };
+    /** A 9×9 daily of `difficulty`; `rng` comes from the day's seed for that difficulty. */
+    daily(rng, difficulty) {
+      return { ...Sudoku.makePuzzle(9, difficulty, rng), difficulty };
     },
 
     /** Cells [r, c] whose entered value differs from the solution. */
@@ -294,11 +290,6 @@
       const out = [];
       grid.forEach((row, r) => row.forEach((v, c) => { if (v && v !== solution[r][c]) out.push([r, c]); }));
       return out;
-    },
-
-    /** Notes holding every candidate of every empty cell. */
-    autoNotes(grid) {
-      return grid.map((row, r) => row.map((v, c) => (v ? [] : Sudoku.candidates(grid, r, c))));
     },
 
     /**
@@ -427,12 +418,17 @@
   if (typeof document === 'undefined') return;
 
 
+
+
   // ---------------------------------------------------------------- UI
 
   const DIFF_LABEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+  const LEVELS = Sudoku.DAILY_LEVELS;
   const modeId = (size, diff) => `${size}-${diff}`;
   const modeLabel = (id) => {
     if (id === 'daily') return 'Daily';
+    const daily = /^daily-(\w+)$/.exec(id);
+    if (daily) return `Daily ${daily[1]}`;
     const [size, diff] = id.split('-');
     return `${size}×${size} ${diff}`;
   };
@@ -466,6 +462,9 @@
     if (changed) store.set('stats', stats);
   })();
 
+  // The single weekday daily of earlier versions is replaced by three a day.
+  store.remove('daily');
+
   const els = {
     board: document.getElementById('board'),
     result: document.getElementById('result'),
@@ -475,6 +474,8 @@
     difficultyLabel: document.getElementById('difficulty-label'),
     newGame: document.getElementById('new-game'),
     tabs: [...document.querySelectorAll('.tab[data-mode]')],
+    levels: document.getElementById('levels'),
+    levelTabs: [...document.querySelectorAll('.tab[data-level]')],
     pad: document.getElementById('pad'),
     status: document.getElementById('status'),
     name: document.getElementById('name'),
@@ -482,15 +483,18 @@
     best: document.getElementById('best'),
     bestStat: document.getElementById('best-stat'),
     notes: document.getElementById('notes'),
-    autoNotes: document.getElementById('auto-notes'),
+    notesLabel: document.getElementById('notes-label'),
+    erase: document.getElementById('erase'),
     check: document.getElementById('check'),
     hint: document.getElementById('hint'),
     undo: document.getElementById('undo'),
   };
 
   const HISTORY_KEEP = 200; // undo steps kept in saved games
+  const LONG_PRESS_MS = 450;
 
   let mode = 'daily';  // 'daily' or 'practice'
+  let level = 'medium'; // the daily difficulty on show
   let game = null;     // { key, n, difficulty, puzzle, solution, assisted, solved }
   let n = 9;
   let grid = null;     // current values, 0 = empty
@@ -498,7 +502,7 @@
   let history = [];    // earlier { grid, notes } states, for undo
   let selected = null; // [r, c] or null
   let cellEls = null;  // cellEls[r][c] is the DOM element for that cell
-  let padEls = null;   // padEls[v - 1] is the pad button for v
+  let padEls = null;   // padEls[v - 1] is the pad key for v
   let notesMode = false;
   let wrong = new Set(); // cells marked by Check, until the next change
   let hideResult = () => {};
@@ -507,12 +511,18 @@
   const given = (r, c) => game.puzzle[r][c] !== 0;
   const started = () => !!game && !game.solved && (history.length > 0 || timer.seconds() >= 1);
   const setStatus = (text) => { els.status.textContent = text; };
+  const dailyName = (d) => `daily-${d}`;
 
   // ---------- saving
 
+  /** Store name of the current game: one per daily difficulty, one for practice. */
+  function slot() {
+    return mode === 'daily' ? dailyName(game.difficulty) : 'practice';
+  }
+
   function save() {
     if (!game) return;
-    store.set(mode, {
+    store.set(slot(), {
       ...game,
       grid,
       notes,
@@ -531,6 +541,7 @@
     selected = null;
     wrong = new Set();
     hideResult();
+    setStatus('');
     timer.reset(elapsed || 0);
     buildBoard();
     buildPad();
@@ -560,22 +571,28 @@
     const difficulty = els.difficulty.value;
     store.set('settings', { size, difficulty });
     load(fresh(Sudoku.makePuzzle(size, difficulty), { difficulty }));
-    setStatus('');
     save();
+  }
+
+  /** True if the daily of difficulty d for date key has been solved. */
+  function dailySolved(d, key = Gamebox.today()) {
+    const day = Gamebox.dailyResult(Gamebox.loadStats(), key);
+    if (day && day.variants && day.variants[d] && day.variants[d].won) return true;
+    const saved = store.get(dailyName(d));
+    return !!(saved && saved.key === key && saved.solved);
   }
 
   function loadDaily() {
     const key = Gamebox.today();
-    const saved = store.get('daily');
-    if (saved && saved.key === key) {
+    const saved = store.get(dailyName(level));
+    renderLevels();
+    if (saved && saved.key === key && saved.n === 9 && saved.grid) {
       load(saved);
       if (game.solved) showSolved();
-      else setStatus(history.length ? 'Welcome back. Your daily puzzle is as you left it.' : 'Today’s puzzle is the same for everyone. Good luck!');
       return;
     }
-    const p = Sudoku.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', key)), Gamebox.weekday(key));
-    load(fresh(p, { key, difficulty: p.difficulty }));
-    setStatus('Today’s puzzle is the same for everyone. Good luck!');
+    const p = Sudoku.daily(Gamebox.rng(Gamebox.dailySeed('sudoku', key, level)), level);
+    load(fresh(p, { key, difficulty: level }));
     save();
   }
 
@@ -585,7 +602,6 @@
       els.size.value = String(saved.n);
       els.difficulty.value = saved.difficulty;
       load(saved);
-      setStatus(history.length ? 'Welcome back. Your game is as you left it.' : '');
     } else {
       newPractice();
     }
@@ -596,10 +612,21 @@
     mode = m;
     store.set('mode', m);
     els.tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.mode === m)));
-    els.sizeLabel.hidden = m === 'daily';
-    els.difficultyLabel.hidden = m === 'daily';
-    els.newGame.hidden = m === 'daily';
-    if (m === 'daily') loadDaily(); else loadPractice();
+    const daily = m === 'daily';
+    els.levels.hidden = !daily;
+    els.sizeLabel.hidden = daily;
+    els.difficultyLabel.hidden = daily;
+    els.newGame.hidden = daily;
+    if (daily) loadDaily(); else loadPractice();
+  }
+
+  function setLevel(d) {
+    if (mode !== 'daily') { level = d; store.set('daily-level', d); setMode('daily'); return; }
+    if (d === level && game && game.key === Gamebox.today()) return;
+    save();
+    level = d;
+    store.set('daily-level', d);
+    loadDaily();
   }
 
   async function confirmDiscard() {
@@ -637,11 +664,12 @@
     save();
   }
 
-  function enter(v) {
+  /** Put v (0 = erase) into the selected cell, as a note if asNote. */
+  function enter(v, asNote = notesMode) {
     if (!selected || game.solved) return;
     const [r, c] = selected;
     if (given(r, c)) return;
-    if (notesMode && v) {
+    if (asNote && v) {
       if (grid[r][c]) return; // notes only go into empty cells
       commit({ grid, notes: Sudoku.toggleNote(notes, r, c, v) });
       Gamebox.sound('tap');
@@ -663,17 +691,9 @@
   }
 
   function toggleNotesMode() {
+    if (game.solved) return;
     notesMode = !notesMode;
     render();
-  }
-
-  function fillNotes() {
-    if (game.solved) return;
-    const next = Sudoku.autoNotes(grid);
-    if (JSON.stringify(next) === JSON.stringify(notes)) { setStatus('Notes are already complete.'); return; }
-    commit({ grid, notes: next });
-    Gamebox.sound('tap');
-    setStatus('Filled in every candidate. Undo takes them back.');
   }
 
   function hint() {
@@ -693,6 +713,7 @@
     Gamebox.sound('place');
     setStatus(`Hint: ${why}`);
     const el = cellEls[h.r][h.c];
+    if (document.activeElement && document.activeElement.classList.contains('cell')) el.focus({ preventScroll: true });
     el.classList.remove('hinted');
     void el.offsetWidth; // restart the flash animation
     el.classList.add('hinted');
@@ -758,26 +779,48 @@
     }
   }
 
+  /**
+   * One key per number. A tap enters it (as a note in notes mode); a long
+   * press always pencils it in as a note.
+   */
   function buildPad() {
     els.pad.innerHTML = '';
+    els.pad.style.setProperty('--n', n);
+    els.pad.style.setProperty('--box-cols', Sudoku.BOX[n][1]);
     padEls = [];
     for (let v = 1; v <= n; v++) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'btn ghost pad-btn';
-      b.textContent = v;
-      b.addEventListener('click', () => enter(v));
+      b.className = 'key';
+      const digit = document.createElement('span');
+      digit.className = 'key-digit';
+      digit.textContent = v;
+      const left = document.createElement('span');
+      left.className = 'key-left';
+      b.append(digit, left);
+
+      let pressTimer = null;
+      let longPressed = false;
+      const cancel = () => { clearTimeout(pressTimer); pressTimer = null; };
+      b.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        longPressed = false;
+        cancel();
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          longPressed = true;
+          if (navigator.vibrate) navigator.vibrate(12);
+          enter(v, true);
+        }, LONG_PRESS_MS);
+      });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, cancel);
+      b.addEventListener('click', () => {
+        if (longPressed) { longPressed = false; return; } // the long press already entered a note
+        enter(v);
+      });
       els.pad.appendChild(b);
       padEls.push(b);
     }
-    const clear = document.createElement('button');
-    clear.type = 'button';
-    clear.className = 'btn ghost pad-btn pad-clear';
-    clear.textContent = '×';
-    clear.title = 'Clear cell';
-    clear.setAttribute('aria-label', 'Clear cell');
-    clear.addEventListener('click', () => enter(0));
-    els.pad.appendChild(clear);
   }
 
   function renderCell(el, v, cellNotes) {
@@ -795,12 +838,31 @@
     el.replaceChildren(box);
   }
 
+  function renderLevels() {
+    const key = Gamebox.today();
+    for (const t of els.levelTabs) {
+      const d = t.dataset.level;
+      const done = dailySolved(d, key);
+      t.setAttribute('aria-pressed', String(d === level));
+      t.classList.toggle('done', done);
+      t.textContent = DIFF_LABEL[d];
+      if (done) {
+        const tick = document.createElement('span');
+        tick.className = 'tick';
+        tick.setAttribute('aria-hidden', 'true');
+        tick.textContent = '✓';
+        t.appendChild(tick);
+      }
+      t.setAttribute('aria-label', `${DIFF_LABEL[d]}${done ? ', solved' : ''}`);
+    }
+  }
+
   function renderHeader() {
     const diff = DIFF_LABEL[game.difficulty];
     els.name.textContent = mode === 'daily'
       ? `Daily #${Gamebox.dayNumber(game.key)} · ${diff}`
       : `${n}×${n} · ${diff}`;
-    const best = Gamebox.best(mode === 'daily' ? 'daily' : modeId(n, game.difficulty));
+    const best = Gamebox.best(mode === 'daily' ? dailyName(game.difficulty) : modeId(n, game.difficulty));
     els.bestStat.hidden = best == null;
     els.best.textContent = best == null ? '' : Gamebox.formatTime(best);
   }
@@ -825,15 +887,23 @@
       }
     }
 
+    const over = game.solved;
     const counts = Sudoku.countValues(grid);
-    padEls.forEach((b, i) => b.classList.toggle('done', counts[i + 1] >= n));
+    padEls.forEach((b, i) => {
+      const v = i + 1;
+      const left = Math.max(0, n - counts[v]);
+      b.classList.toggle('done', left === 0);
+      b.disabled = over || left === 0;
+      b.lastChild.textContent = left || '';
+      b.setAttribute('aria-label', left ? `${v}, ${left} left` : `${v}, all placed`);
+    });
     els.pad.classList.toggle('notes-mode', notesMode);
     els.notes.setAttribute('aria-pressed', String(notesMode));
-    const over = game.solved;
+    els.notesLabel.textContent = notesMode ? 'Notes on' : 'Notes off';
     els.undo.disabled = !history.length || over;
-    for (const b of [els.notes, els.autoNotes, els.check, els.hint]) b.disabled = over;
-    padEls.forEach((b) => { b.disabled = over; });
-    els.pad.lastChild.disabled = over;
+    const canErase = !!selected && !given(sr, sc) && (grid[sr][sc] !== 0 || notes[sr][sc].length > 0);
+    els.erase.disabled = over || !canErase;
+    for (const b of [els.notes, els.check, els.hint]) b.disabled = over;
 
     if (!over && Sudoku.isSolved(grid)) finish();
   }
@@ -841,7 +911,7 @@
   // ---------- the end
 
   function shareText(secs, streak) {
-    return `Sudoku #${Gamebox.dayNumber(game.key)} ✏️ ${Gamebox.formatTime(secs)}${streak ? ` 🔥${streak}` : ''}`;
+    return `Sudoku #${Gamebox.dayNumber(game.key)} ${DIFF_LABEL[game.difficulty]} ⏱ ${Gamebox.formatTime(secs)}${streak ? ` 🔥${streak}` : ''}`;
   }
 
   function finish() {
@@ -849,52 +919,71 @@
     timer.stop();
     const secs = Math.floor(timer.seconds());
     const daily = mode === 'daily';
-    // The streak after this solve: yesterday's streak plus today.
-    const streak = daily ? Gamebox.currentDailyStreak(Gamebox.loadStats()) + 1 : 0;
     const res = Gamebox.record({
-      mode: daily ? 'daily' : modeId(n, game.difficulty),
+      mode: daily ? dailyName(game.difficulty) : modeId(n, game.difficulty),
       won: true,
       value: secs,
       daily: daily ? game.key : undefined,
-      text: daily ? shareText(secs, streak) : undefined,
+      variant: daily ? game.difficulty : undefined,
+      // A function, so the text carries the streak this very solve produced.
+      text: daily ? (info) => shareText(secs, info.dailyStreak) : undefined,
       noBest: game.assisted,
     });
     selected = null;
+    notesMode = false;
     render();
     renderHeader();
     save();
-    if (!daily) store.remove('practice');
+    if (daily) renderLevels(); else store.remove('practice');
     Gamebox.sound('win');
-    showCard(secs, res.best, res.newBest, daily ? res.dailyStreak : 0);
+    showCard(secs, res.best, res.newBest, daily ? res.dailyStreak : 0, res.text);
   }
 
-  /** The card for a daily solved earlier today (after a reload). */
+  /** The card for a daily solved earlier (after a reload or a switch). */
   function showSolved() {
-    const today = Gamebox.dailyToday();
-    const secs = today && today.value != null ? today.value : Math.floor(timer.seconds());
-    showCard(secs, Gamebox.best('daily'), false, Gamebox.currentDailyStreak(Gamebox.loadStats()));
+    const day = Gamebox.dailyResult(Gamebox.loadStats(), game.key);
+    const entry = day && day.variants && day.variants[game.difficulty];
+    const secs = entry && entry.value != null ? entry.value : Math.floor(timer.seconds());
+    const streak = Gamebox.currentDailyStreak(Gamebox.loadStats());
+    showCard(secs, Gamebox.best(dailyName(game.difficulty)), false, streak,
+      (entry && entry.text) || shareText(secs, streak), 0);
   }
 
-  function showCard(secs, best, newBest, streak) {
+  /** The next daily difficulty of today still to solve, after the current one. */
+  function nextLevel() {
+    const key = Gamebox.today();
+    const i = LEVELS.indexOf(game.difficulty);
+    for (let k = 1; k < LEVELS.length; k++) {
+      const d = LEVELS[(i + k) % LEVELS.length];
+      if (!dailySolved(d, key)) return d;
+    }
+    return null;
+  }
+
+  function showCard(secs, best, newBest, streak, share, delay = 400) {
     const daily = mode === 'daily';
     const lines = [`Time ${Gamebox.formatTime(secs)}`];
     if (game.assisted) lines.push('Solved with help, so no best time.');
     else if (best != null && !newBest && best < secs) lines.push(`Best ${Gamebox.formatTime(best)}`);
     if (daily && streak) lines.push(`Daily streak: ${streak} ${streak === 1 ? 'day' : 'days'}`);
+    let primary;
+    if (!daily) {
+      primary = { label: 'New game', primary: true, onClick: () => newPractice() };
+    } else {
+      const next = game.key === Gamebox.today() ? nextLevel() : LEVELS.find((d) => !dailySolved(d));
+      primary = next
+        ? { label: `Play ${DIFF_LABEL[next]}`, primary: true, onClick: () => setLevel(next) }
+        : { label: 'Play practice', primary: true, onClick: () => setMode('practice') };
+      if (!next) setStatus('All three dailies solved. New ones arrive tomorrow.');
+    }
     hideResult = Gamebox.showResult(els.result, {
-      title: 'Solved!',
+      title: daily ? `${DIFF_LABEL[game.difficulty]} solved!` : 'Solved!',
       lines,
       newBest,
-      share: daily ? shareText(secs, streak) : undefined,
-      delay: 400,
-      actions: [
-        daily
-          ? { label: 'Play practice', primary: true, onClick: () => setMode('practice') }
-          : { label: 'New game', primary: true, onClick: () => newPractice() },
-        { label: 'View board', onClick: () => hideResult() },
-      ],
+      share: daily ? share : undefined,
+      delay,
+      actions: [primary, { label: 'View board', onClick: () => hideResult() }],
     });
-    setStatus(daily ? 'A new daily puzzle arrives tomorrow. Practice is unlimited.' : '');
   }
 
   // ---------- input
@@ -932,16 +1021,21 @@
   els.size.addEventListener('change', changeSettings);
   els.difficulty.addEventListener('change', changeSettings);
   els.notes.addEventListener('click', toggleNotesMode);
-  els.autoNotes.addEventListener('click', fillNotes);
+  els.erase.addEventListener('click', () => enter(0));
   els.check.addEventListener('click', check);
   els.hint.addEventListener('click', hint);
   els.undo.addEventListener('click', undo);
   els.tabs.forEach((t) => t.addEventListener('click', () => { if (t.dataset.mode !== mode) setMode(t.dataset.mode); }));
+  els.levelTabs.forEach((t) => t.addEventListener('click', () => setLevel(t.dataset.level)));
+  // No long-press menu or text selection on the number keys.
+  els.pad.addEventListener('contextmenu', (e) => e.preventDefault());
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { save(); return; }
+    if (mode !== 'daily' || !game) return;
     // Midnight rollover: a finished or untouched daily moves on to today's.
-    if (mode === 'daily' && game && game.key !== Gamebox.today() && !started()) loadDaily();
+    if (game.key !== Gamebox.today() && !started()) loadDaily();
+    else renderLevels();
   });
   window.addEventListener('pagehide', save);
 
@@ -950,6 +1044,10 @@
     els.size.value = String(settings.size);
     els.difficulty.value = settings.difficulty;
   }
+  const urlLevel = Gamebox.param('level');
+  const savedLevel = store.get('daily-level');
+  level = LEVELS.includes(urlLevel) ? urlLevel : LEVELS.includes(savedLevel) ? savedLevel : 'medium';
   const urlMode = Gamebox.param('mode');
-  setMode(urlMode === 'daily' || urlMode === 'practice' ? urlMode : store.get('mode') === 'practice' ? 'practice' : 'daily');
+  setMode(urlMode === 'daily' || urlMode === 'practice' ? urlMode : LEVELS.includes(urlLevel) ? 'daily'
+    : store.get('mode') === 'practice' ? 'practice' : 'daily');
 })();
