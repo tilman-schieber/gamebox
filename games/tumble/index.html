@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tumble</title>
+  <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Tumble</h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="true">Practice</button>
+      </div>
+      <label id="level-label">Level
+        <select id="level">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <div class="stats">
+      <p class="stat name" id="name">Practice</p>
+      <p class="stat">Moves <strong id="moves">0</strong></p>
+      <p class="stat">Par <strong id="par">–</strong></p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+    </div>
+
+    <div class="board-wrap" id="board-wrap">
+      <div class="play" id="play">
+        <div class="arrows left" id="arrows-left"></div>
+        <div class="well" id="well" role="application" aria-label="Tumble board" tabindex="0">
+          <div class="cols" id="cols" aria-hidden="true"></div>
+          <div class="row-mark" id="row-mark" aria-hidden="true"></div>
+          <div class="blocks" id="blocks" aria-hidden="true"></div>
+        </div>
+        <div class="arrows right" id="arrows-right"></div>
+      </div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+
+    <p class="status" id="status" aria-live="polite"></p>
+
+    <div class="actions">
+      <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
+      <button id="restart" class="btn ghost" type="button" disabled>Restart</button>
+      <button id="hint" class="btn ghost" type="button">Hint</button>
+      <button id="symbols" class="btn ghost" type="button" aria-pressed="false" title="Show a symbol on each colour">Symbols</button>
+    </div>
+
+    <p class="help">Gather each colour into a column of its own. Slide a row one step left or right: drag it sideways, or tap the arrows at its ends. A block pushed off one side comes back on the other, and any block with a gap below it falls. Blocks never rise, so plan ahead; par is the fewest moves possible.</p>
+    <p class="help">Keys: <kbd>↑</kbd> <kbd>↓</kbd> pick a row, <kbd>←</kbd> <kbd>→</kbd> slide it, <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>R</kbd> restart, <kbd>H</kbd> hint, <kbd>N</kbd> new game. Restart and undo are free; hinted solves don't set a best time.</p>
+  </main>
+
+  <script src="tumble.js"></script>
+</body>
+</html>

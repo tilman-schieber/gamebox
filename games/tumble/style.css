@@ -1,0 +1,230 @@
+/* Tumble board and blocks. Layout and controls come from shared/base.css. */
+
+.container { max-width: 560px; }
+
+/* ---------- board: arrows | well | arrows ---------- */
+
+.board-wrap { position: relative; border-radius: 16px; }
+
+.play {
+  --gutter: 34px;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.well {
+  --w: 5;
+  --h: 5;
+  /* One block: fits the phone's width and keeps tall boards on screen. */
+  --cell: min(calc((100vw - 2 * var(--gutter) - 44px) / var(--w)), calc(min(58vh, 440px) / var(--h)), 78px);
+  --slot: color-mix(in srgb, var(--empty) 45%, var(--surface));
+  position: relative;
+  flex: none;
+  width: calc(var(--w) * var(--cell));
+  height: calc(var(--h) * var(--cell));
+  border-radius: 14px;
+  background: var(--board);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.1), inset 0 0 0 4px var(--board);
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+
+.well.dragging { cursor: grabbing; }
+.well:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+:root[data-theme="dark"] .well {
+  --slot: color-mix(in srgb, var(--surface) 80%, var(--bg));
+}
+
+/* Columns: soft slots with a faint line between them. */
+.cols {
+  position: absolute;
+  inset: 4px;
+  display: grid;
+  grid-template-columns: repeat(var(--w), 1fr);
+}
+
+.col {
+  margin: 0 1.5px;
+  border-radius: 10px;
+  background:
+    linear-gradient(0deg, rgb(0 0 0 / 0.04) 1px, transparent 1px) 0 0 / 100% calc(100% / var(--h)),
+    var(--slot);
+  transition: box-shadow 0.3s ease, background-color 0.3s ease;
+}
+
+.col.done { box-shadow: inset 0 -26px 22px -16px rgb(255 255 255 / 0.55); }
+:root[data-theme="dark"] .col.done { box-shadow: inset 0 -26px 22px -16px rgb(255 255 255 / 0.16); }
+
+/* The row picked with the arrow keys (and shown by a hint). */
+.row-mark {
+  --r: 0;
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: calc(var(--r) * 100% / var(--h));
+  height: calc(100% / var(--h));
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 3px var(--focus);
+  opacity: 0;
+  z-index: 3;
+  pointer-events: none;
+  transition: top 0.12s ease, opacity 0.15s ease;
+}
+
+.well.show-row .row-mark { opacity: 1; }
+
+/* ---------- blocks ---------- */
+
+.blocks {
+  position: absolute;
+  inset: 4px;
+}
+
+.block {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(100% / var(--w));
+  height: calc(100% / var(--h));
+  padding: 3px 3px;
+  will-change: transform;
+  z-index: 1;
+}
+
+/* Soft pastels that read the same in both themes. */
+.block[data-c="1"] { --b: #f3a093; --b-dark: #d97a6c; }
+.block[data-c="2"] { --b: #f4d272; --b-dark: #d6ad42; }
+.block[data-c="3"] { --b: #8cc3ef; --b-dark: #5f9bd2; }
+.block[data-c="4"] { --b: #c4abee; --b-dark: #9a7fd0; }
+
+.face {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 24%;
+  background:
+    radial-gradient(120% 80% at 30% 15%, rgb(255 255 255 / 0.55), transparent 55%),
+    linear-gradient(180deg, color-mix(in srgb, var(--b) 85%, #fff), var(--b) 55%, color-mix(in srgb, var(--b) 80%, var(--b-dark)));
+  box-shadow:
+    inset 0 -3px 0 rgb(0 0 0 / 0.1),
+    inset 0 0 0 1px color-mix(in srgb, var(--b-dark) 45%, transparent),
+    0 2px 3px rgb(0 0 0 / 0.14);
+  transition: box-shadow 0.3s ease, filter 0.3s ease;
+}
+
+:root[data-theme="dark"] .face {
+  box-shadow:
+    inset 0 -3px 0 rgb(0 0 0 / 0.14),
+    inset 0 0 0 1px color-mix(in srgb, var(--b-dark) 60%, transparent),
+    0 2px 4px rgb(0 0 0 / 0.35);
+}
+
+/* A finished column: a small light ring, so progress is visible without symbols. */
+.block.done .face {
+  box-shadow:
+    inset 0 -3px 0 rgb(0 0 0 / 0.08),
+    inset 0 0 0 2px rgb(255 255 255 / 0.7),
+    0 2px 3px rgb(0 0 0 / 0.14);
+}
+
+/* ---------- colour-blind aid: a symbol per colour ---------- */
+
+.block[data-c="1"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='6'/%3E%3C/svg%3E"); }
+.block[data-c="2"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 3 17 16H3z'/%3E%3C/svg%3E"); }
+.block[data-c="3"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='4' y='4' width='12' height='12' rx='1'/%3E%3C/svg%3E"); }
+.block[data-c="4"] { --sym: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2 18 10 10 18 2 10z'/%3E%3C/svg%3E"); }
+
+.symbols .face::after {
+  content: "";
+  position: absolute;
+  inset: 27%;
+  background: rgb(0 0 0 / 0.38);
+  -webkit-mask: var(--sym) center / contain no-repeat;
+  mask: var(--sym) center / contain no-repeat;
+}
+
+/* ---------- row arrows ---------- */
+
+.arrows {
+  display: grid;
+  grid-template-rows: repeat(var(--h, 5), 1fr);
+  width: var(--gutter);
+  padding: 4px 0;
+}
+
+.arrow {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.arrow svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.arrow:hover:not(:disabled) { color: var(--text-strong); background: var(--highlight); }
+.arrow:disabled { opacity: 0.18; cursor: default; }
+.arrow:focus-visible { outline-offset: -2px; }
+
+.arrow.hinted { animation: hinted 1.4s ease-out; }
+
+@keyframes hinted {
+  0%, 20%, 40%, 60% { color: var(--on-accent); background: var(--focus); }
+  10%, 30%, 50% { color: var(--text-strong); background: var(--highlight); }
+  100% { background: transparent; }
+}
+
+/* ---------- win: a little hop across the board ---------- */
+
+.well.won .face { animation: hop 0.5s ease-in-out both; animation-delay: var(--delay, 0ms); }
+
+@keyframes hop {
+  0%, 100% { transform: none; }
+  40% { transform: translateY(-18%) scale(1.04); filter: brightness(1.08); }
+  70% { transform: translateY(3%) scaleY(0.96); }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-mark, .col, .face, .arrow { transition: none; }
+  .well.won .face, .arrow.hinted { animation: none; }
+  .arrow.hinted { color: var(--on-accent); background: var(--focus); }
+}
+
+@media (max-width: 520px) {
+  .play { --gutter: 30px; gap: 2px; }
+  .controls { gap: 8px; }
+  .controls .btn { padding: 9px 12px; }
+  .controls select { padding: 9px 28px 9px 10px; background-position: right 9px center; }
+  .actions .btn { padding: 9px 13px; }
+}
+
+/* Stars on the result card. */
+.result-badge { color: #e9b23a; letter-spacing: 0.06em; }
