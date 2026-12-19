@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spans</title>
+  <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Spans</h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="controls">
+      <div class="tabs" role="group" aria-label="Mode">
+        <button class="tab" type="button" data-mode="daily" aria-pressed="false">Daily</button>
+        <button class="tab" type="button" data-mode="practice" aria-pressed="true">Practice</button>
+      </div>
+      <label id="level-label">Difficulty
+        <select id="level">
+          <option value="easy">Easy · 7 × 7</option>
+          <option value="medium" selected>Medium · 9 × 9</option>
+          <option value="hard">Hard · 12 × 12</option>
+        </select>
+      </label>
+      <button id="new-game" class="btn" type="button">New game</button>
+    </div>
+
+    <div class="stats">
+      <p class="stat name" id="name">Practice</p>
+      <p class="stat">Time <strong id="time">0:00</strong></p>
+      <p class="stat">Islands <strong id="done">0/0</strong></p>
+      <p class="stat" id="best-stat" hidden>Best <strong id="best"></strong></p>
+    </div>
+
+    <div class="board-wrap">
+      <div id="board" class="board" tabindex="0" role="application" aria-label="Spans board" aria-describedby="status"></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+
+    <div class="actions">
+      <button id="undo" class="btn ghost" type="button" disabled>Undo</button>
+      <button id="restart" class="btn ghost" type="button" disabled>Restart</button>
+      <button id="hint" class="btn ghost" type="button">Hint</button>
+    </div>
+
+    <p class="status" id="status" aria-live="polite"></p>
+    <p class="help">Join all islands into one group with bridges. Each island needs as many bridges as its number. Bridges run straight across or down, at most two between the same pair, and never cross. Drag from an island towards a neighbour to add a bridge, or tap the gap between two islands; a third bridge removes them.</p>
+    <p class="help">Keys: arrows move between islands, <kbd>Shift</kbd> + arrow (or <kbd>Enter</kbd> then an arrow) builds a bridge that way. <kbd>U</kbd> / <kbd>Z</kbd> undo, <kbd>H</kbd> hint, <kbd>R</kbd> restart, <kbd>N</kbd> new game. Hinted solves don't set a best time.</p>
+  </main>
+
+  <script src="bridges.js"></script>
+</body>
+</html>

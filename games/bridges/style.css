@@ -1,0 +1,157 @@
+/* Spans board: islands and bridges in one SVG. Layout and controls come from shared/base.css. */
+
+.container { max-width: 560px; }
+
+.board-wrap { position: relative; border-radius: 14px; }
+
+.board {
+  /* Sea, bridges and islands follow the theme. */
+  --sea: color-mix(in srgb, var(--info) 9%, var(--surface));
+  --sea-dot: color-mix(in srgb, var(--info) 22%, transparent);
+  --bridge: var(--accent);
+  --island: var(--surface);
+  --island-rim: var(--accent);
+  --island-text: var(--text-strong);
+  --done: var(--accent);
+  --done-text: var(--on-accent);
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--sea);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.08);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  /* Drags build bridges, so the board does not scroll the page. */
+  touch-action: none;
+  cursor: pointer;
+}
+
+:root[data-theme="dark"] .board {
+  --sea: color-mix(in srgb, var(--info) 8%, var(--bg));
+  --sea-dot: color-mix(in srgb, var(--info) 26%, transparent);
+  --island: var(--surface);
+}
+
+.board:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.board svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.dot { fill: var(--sea-dot); }
+
+/* ---------- bridges ---------- */
+
+.bridge line {
+  stroke: var(--bridge);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.bridge.fresh line {
+  stroke-dasharray: 1;
+  animation: build 0.22s ease-out both;
+}
+
+@keyframes build {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.bridge.hinted line { animation: hinted-line 1.4s ease-out; }
+
+@keyframes hinted-line {
+  0%, 55% { stroke: var(--focus); stroke-width: 1.8; }
+  100% { stroke: var(--bridge); stroke-width: 1.1; }
+}
+
+.bridge.blocked line { animation: blocked 0.7s ease-out; }
+
+@keyframes blocked {
+  0%, 50% { stroke: var(--danger); stroke-width: 1.8; }
+  100% { stroke: var(--bridge); }
+}
+
+.preview line {
+  stroke: var(--focus);
+  stroke-width: 0.8;
+  stroke-dasharray: 1.4 1.2;
+  stroke-linecap: round;
+}
+
+/* ---------- islands ---------- */
+
+.island circle.body {
+  fill: var(--island);
+  stroke: var(--island-rim);
+  stroke-width: 0.7;
+  transition: fill 0.2s ease, stroke 0.2s ease;
+}
+
+.island text {
+  fill: var(--island-text);
+  font: 800 5.2px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+  transition: fill 0.2s ease;
+}
+
+.island.done circle.body { fill: var(--done); stroke: var(--done); }
+.island.done text { fill: var(--done-text); }
+
+.island.over circle.body { fill: var(--danger); stroke: var(--danger); }
+.island.over text { fill: #fff; }
+
+.island .ring {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 0.8;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.island.selected .ring { opacity: 1; }
+.island.target .ring { opacity: 1; stroke-dasharray: 1.4 1.2; }
+.board.keys:focus .island.focus .ring { opacity: 1; stroke-dasharray: 1.6 1; }
+.board.keys:focus .island.focus.armed .ring { stroke-dasharray: none; stroke-width: 1.1; }
+
+.island.hinted circle.body { animation: hinted-island 1.4s ease-out; }
+
+@keyframes hinted-island {
+  0%, 55% { stroke: var(--focus); stroke-width: 1.6; }
+}
+
+/* ---------- win ---------- */
+
+.island .pulse { transform-box: fill-box; transform-origin: center; }
+.board.won .island .pulse { animation: pulse 0.5s ease-in-out both; animation-delay: var(--delay, 0ms); }
+
+@keyframes pulse {
+  0%, 100% { transform: none; }
+  45% { transform: scale(1.18); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bridge.fresh line, .bridge.hinted line, .bridge.blocked line,
+  .island.hinted circle.body, .board.won .island .pulse { animation: none; }
+  .island circle.body, .island text, .island .ring { transition: none; }
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.controls label[hidden] { display: none; }
+
+@media (max-width: 520px) {
+  .board-wrap { margin-inline: -6px; }
+  .board { padding: 3px; border-radius: 12px; }
+  .controls { gap: 8px; }
+  .controls .btn { padding: 9px 12px; }
+  .controls select { padding: 9px 28px 9px 10px; background-position: right 9px center; }
+}
