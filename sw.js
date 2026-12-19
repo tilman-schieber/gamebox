@@ -3,7 +3,7 @@
 // at once and the cache is refreshed in the background (stale-while-revalidate),
 // so a changed file shows up on the next visit.
 // The ASSETS list is written by `node tools/update-sw.js`; run it after adding files.
-const CACHE = 'gamebox-v1';
+const CACHE = 'gamebox-v2';
 const ASSETS = [
   // assets:start
   './',
@@ -112,14 +112,21 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
-  // Query strings (?mode=daily) don't change the file.
-  const cached = caches.match(event.request, { ignoreSearch: true });
-  const fresh = fetch(event.request).then(async (res) => {
-    if (res.ok && new URL(event.request.url).origin === self.location.origin) {
-      await (await caches.open(CACHE)).put(event.request, res.clone());
-    }
-    return res;
-  });
-  event.waitUntil(fresh.catch(() => {}));                  // keep the worker alive for the refresh
-  event.respondWith(cached.then((hit) => hit || fresh));   // offline and uncached: the fetch error shows
+  const sameOrigin = new URL(event.request.url).origin === self.location.origin;
+  // Network first, so a reload always shows the newest files; 'no-cache'
+  // revalidates with the server instead of trusting the browser's HTTP cache.
+  // The cache is the fallback when offline. Query strings (?mode=daily) don't
+  // change the file.
+  event.respondWith(
+    fetch(event.request, sameOrigin ? { cache: 'no-cache' } : undefined)
+      .then(async (res) => {
+        if (res.ok && sameOrigin) await (await caches.open(CACHE)).put(event.request, res.clone());
+        return res;
+      })
+      .catch(async (err) => {
+        const hit = await caches.match(event.request, { ignoreSearch: true });
+        if (hit) return hit;
+        throw err;
+      })
+  );
 });
