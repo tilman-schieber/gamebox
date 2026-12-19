@@ -1012,6 +1012,27 @@
 
   // ---------- input
 
+  /**
+   * A typed digit goes in at once. Held down like a long press on the pad, it
+   * turns into a note instead: once the key repeats after LONG_PRESS_MS, the
+   * placed number is taken back and noted.
+   */
+  let held = null;
+  function typeDigit(v, repeat) {
+    if (!repeat) {
+      const before = history.length;
+      enter(v);
+      held = { v, at: performance.now(), placed: history.length > before, done: false };
+      return;
+    }
+    if (!held || held.v !== v || held.done || notesMode || game.solved) return;
+    if (performance.now() - held.at < LONG_PRESS_MS) return;
+    held.done = true;
+    if (held.placed) undo();
+    noteByPress(v);
+  }
+  document.addEventListener('keyup', () => { held = null; });
+
   document.addEventListener('keydown', (e) => {
     if (Gamebox.ignoreKey(e, { allowModifiers: true })) return;
     const key = e.key.toLowerCase();
@@ -1025,8 +1046,11 @@
     if (arrows[e.key]) {
       e.preventDefault();
       moveSelection(...arrows[e.key]);
+    } else if (/^Digit[1-9]$/.test(e.code) && e.shiftKey && Number(e.code.slice(5)) <= n) {
+      // Shift + digit: a note whatever the mode.
+      if (!e.repeat) noteByPress(Number(e.code.slice(5)));
     } else if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) {
-      enter(Number(e.key));
+      typeDigit(Number(e.key), e.repeat);
     } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
       enter(0);
     } else if (key === 'n') {
