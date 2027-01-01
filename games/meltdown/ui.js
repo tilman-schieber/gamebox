@@ -23,7 +23,7 @@
 
   const $ = (id) => document.getElementById(id);
   const els = {
-    stage: $('stage'), canvas: $('map'), maps: $('maps'), result: $('result'), hint: $('hint'), shop: $('shop'),
+    stage: $('stage'), canvas: $('map'), maps: $('maps'), dock: document.querySelector('.dock'), result: $('result'), hint: $('hint'), shop: $('shop'),
     panel: $('panel'), main: $('main'), pause: $('pause'), speed: $('speed'), openMaps: $('open-maps'),
     hud: document.querySelector('.hud'), heat: $('heat'), wave: $('wave'), fire: $('fire'),
   };
@@ -121,8 +121,13 @@
     setText(els.main, game.phase === 'build' ? `Start wave ${next}`
       : game.phase === 'wave' ? (call ? `Call wave ${next} · +${early}` : `Wave ${game.wave} running`)
         : game.phase === 'won' ? 'All waves melted' : 'The fire is out');
-    els.main.disabled = !call;
-    els.pause.disabled = game.phase !== 'wave';
+    // Nothing can be built or started behind the list of maps.
+    const choosing = !els.maps.hidden;
+    if (choosing) setText(els.main, 'Choose a map');
+    els.main.disabled = choosing || !call;
+    els.pause.disabled = choosing || game.phase !== 'wave';
+    els.dock.inert = choosing;
+    els.hint.style.visibility = choosing ? 'hidden' : '';
     if (els.pause.dataset.paused !== String(paused)) {
       els.pause.dataset.paused = String(paused);
       els.pause.innerHTML = paused ? PLAY_ICON : PAUSE_ICON;
@@ -902,12 +907,14 @@
       back.textContent = ended ? 'Back' : 'Back to the game';
       back.addEventListener('click', () => {
         els.maps.hidden = true;
+        showHud();
         if (ended) els.result.hidden = false; else els.canvas.focus({ preventScroll: true });
         bringIntoView();
       });
       els.maps.append(back);
     }
     els.maps.hidden = false;
+    showHud();
   }
 
   async function chooseMap(i) {

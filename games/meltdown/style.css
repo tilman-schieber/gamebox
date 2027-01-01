@@ -61,6 +61,7 @@
 /* ---------- shop and tower panel share one place, so nothing jumps */
 
 .dock { display: grid; }
+.dock[inert] { opacity: 0.45; }
 .dock > * { grid-area: 1 / 1; min-height: 92px; }
 .dock > [hidden] { display: grid !important; visibility: hidden; }
 
