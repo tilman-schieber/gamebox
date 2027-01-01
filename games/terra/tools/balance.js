@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /* Plays every chart with simulated players, to set how many lines each one gets.
- *   node tools/balance.js [games per level] [first] [last]
+ *   node tools/balance.js [games per level] [first] [last] [players]
  * A player looks at a few dozen possible lines, weighs what each would gain against how
  * near the ship is, and sails the best one through the real rules.
  *   timid   takes only small, safe pieces: must not get through
  *   fair    a decent player with slow reactions
- *   good    picks bigger pieces and waits for a good moment */
+ *   good    picks bigger pieces and waits for a good moment
+ *   sharp   like good, but also foresees where the ship may go, as people do after a few
+ *           charts: the line limits are set for this one */
 'use strict';
 const T = require('../terra.js');
 
@@ -14,6 +16,7 @@ const PLAYERS = {
   timid: { looks: 24, greed: 0, max: 5, margin: 1.5, wait: 4 },
   fair: { looks: 14, greed: 1, max: 100, margin: 0.75, wait: 2 },
   good: { looks: 36, greed: 1, max: 100, margin: 1.05, wait: 7 },
+  sharp: { looks: 60, greed: 1, max: 100, margin: 0.45, wait: 5, foresee: 4 },
 };
 
 /** Points on the coast, where land meets fog. */
@@ -58,6 +61,26 @@ function danger(s, r) {
   return near / (T.shipSpeed(s) * r.time); // above 1: the ship cannot get there in time
 }
 
+/** Would this line get through? Sails it a few times, each time with other luck. */
+function foreseen(s, pts, times, salt) {
+  for (let k = 0; k < times; k++) {
+    const c = { ...s, seed: (s.seed + (k + 1) * 977 + salt) >>> 0, boat: { ...s.boat }, route: [], hop: null, line: null, ships: s.ships.map((g) => ({ ...g })) };
+    const { lines } = c;
+    steer(c, pts);
+    for (let t = 0; t < 12 && c.phase === 'play'; t += DT) {
+      if (T.step(c, DT).some((e) => e.type === 'torn')) return false;
+      if (c.lines < lines || (!c.line && !c.route.length && !c.hop)) break;
+    }
+  }
+  return true;
+}
+
+function steer(s, pts) {
+  T.press(s, pts[0].x, pts[0].y);
+  for (const p of pts) T.drag(s, p.x, p.y);
+  T.release(s);
+}
+
 function play(level, kind, seed, lines = 60) {
   const P = PLAYERS[kind];
   const s = T.create(level, seed);
@@ -69,6 +92,7 @@ function play(level, kind, seed, lines = 60) {
   while (s.phase === 'play' && s.time < 600) {
     const shore = coast(s.grid);
     let best = null;
+    const list = [];
     for (let i = 0; i < P.looks; i++) {
       const a = shore[Math.floor(random() * shore.length)];
       const b = shore[Math.floor(random() * shore.length)];
@@ -81,7 +105,12 @@ function play(level, kind, seed, lines = 60) {
       const gain = out.parted ? 100 : (100 * out.gained) / s.total;
       if (gain > P.max || gain < 1) continue;
       const value = P.greed ? gain * Math.min(1, safe) : safe;
-      if (!best || value > best.value) best = { r, value, gain };
+      if (P.foresee) list.push({ r, value: gain, gain });
+      else if (!best || value > best.value) best = { r, value, gain };
+    }
+    if (P.foresee) {
+      list.sort((a, b) => b.value - a.value);
+      best = list.slice(0, 6).find((o) => foreseen(s, o.r.pts, P.foresee, Math.floor(random() * 1e6))) || null;
     }
     // Poor pieces are worth waiting for a better moment.
     const want = P.greed ? (waited < P.wait ? 14 : waited < P.wait * 2 ? 7 : 1) : 0;
@@ -91,9 +120,7 @@ function play(level, kind, seed, lines = 60) {
       continue;
     }
     waited = 0;
-    T.press(s, best.r.pts[0].x, best.r.pts[0].y);
-    for (const p of best.r.pts) T.drag(s, p.x, p.y);
-    T.release(s);
+    steer(s, best.r.pts);
     for (let t = 0; t < 12 && s.phase === 'play'; t += DT) {
       const ev = T.step(s, DT);
       if (ev.some((e) => e.type === 'torn')) torn++;
@@ -107,10 +134,10 @@ module.exports = { play, PLAYERS };
 
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 
-function report(i, n) {
+function report(i, n, only) {
   const q = (list, p) => list[Math.min(list.length - 1, Math.floor(p * list.length))];
   const row = [`${i + 1}`.padStart(2), T.LEVELS[i].id.padEnd(15), `lines ${T.LEVELS[i].lines}`];
-  for (const kind of Object.keys(PLAYERS)) {
+  for (const kind of only || Object.keys(PLAYERS)) {
     const runs = Array.from({ length: kind === 'timid' ? Math.ceil(n / 5) : n }, (_, k) => play(i, kind, k + 1, 45));
     const used = runs.map((r) => (r.won ? r.used : 99)).sort((a, b) => a - b);
     const win = runs.filter((r) => r.won && r.used <= T.LEVELS[i].lines).length;
@@ -121,14 +148,14 @@ function report(i, n) {
 }
 
 if (!isMainThread && workerData && workerData.balance) {
-  parentPort.on('message', (i) => parentPort.postMessage({ i, text: report(i, workerData.n) }));
+  parentPort.on('message', (i) => parentPort.postMessage({ i, text: report(i, workerData.n, workerData.only) }));
 } else if (require.main === module) {
   const n = Number(process.argv[2]) || 20;
   const jobs = T.LEVELS.map((l, i) => i).slice((Number(process.argv[3]) || 1) - 1, Number(process.argv[4]) || T.LEVELS.length);
   const out = new Map();
   const order = [...jobs];
   for (let k = 0; k < Math.min(jobs.length, require('os').cpus().length); k++) {
-    const w = new Worker(__filename, { workerData: { balance: true, n } });
+    const w = new Worker(__filename, { workerData: { balance: true, n, only: process.argv[5] && process.argv[5].split(',') } });
     const next = () => (jobs.length ? w.postMessage(jobs.shift()) : w.terminate());
     w.on('message', ({ i, text }) => {
       out.set(i, text);

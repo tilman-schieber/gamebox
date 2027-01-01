@@ -196,6 +196,23 @@ test('small safe pieces do not get through a chart, bold ones do', () => {
   for (const level of [0, 9, 20]) {
     const { lines } = T.LEVELS[level];
     for (let seed = 1; seed <= 2; seed++) assert.ok(!play(level, 'timid', seed, lines).won, `timid wins ${level}`);
-    assert.ok([1, 2, 3, 4, 5, 6].some((seed) => play(level, 'good', seed, lines).won), `nobody wins ${level}`);
+    assert.ok([1, 2, 3, 4, 5, 6].some((seed) => play(level, 'sharp', seed, lines).won), `nobody wins ${level}`);
   }
+});
+
+test('the sketch of a finished map keeps its coast; broken ones are refused', () => {
+  const s = bay();
+  sail(s, [[120, 2], [120, 498]]);
+  const cells = T.unsketch(T.sketch(s.grid));
+  const at = (x, y) => cells[Math.floor(y / T.SKETCH.k) * T.SKETCH.cols + Math.floor(x / T.SKETCH.k)];
+  assert.strictEqual(at(60, 250), 1);
+  assert.strictEqual(at(240, 250), 0);
+  assert.strictEqual(T.unsketch(undefined), null);
+  assert.strictEqual(T.unsketch('1.2.x'), null);
+});
+
+test('stars count the lines left', () => {
+  const s = bay();
+  s.phase = 'won';
+  assert.deepStrictEqual([0, 1, 2, 5].map((n) => { s.lines = n; return T.stars(s); }), [1, 2, 3, 3]);
 });
