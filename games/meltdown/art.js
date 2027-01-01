@@ -21,9 +21,17 @@
     },
   };
 
+  // Each region has its own weather: a tint over the snow, by theme.
+  const TINT = {
+    light: [null, 'rgba(150,200,235,0.28)', 'rgba(170,170,215,0.34)', 'rgba(105,125,150,0.38)'],
+    dark: [null, 'rgba(30,90,140,0.25)', 'rgba(90,80,150,0.25)', 'rgba(5,10,20,0.4)'],
+  };
+
   const FACETS = ['#f2fbff', '#bfe3f2', '#8cc4de', '#5fa0c4', '#3f7ca3'];
   const DARK_FACETS = ['#8492a8', '#56647c', '#3b475d', '#2a3447', '#1c2433'];
   const GEODE_FACETS = ['#eef0ff', '#c9cdf4', '#9aa2e0', '#6f78c4', '#4d55a0'];
+  const CORE_FACETS = ['#ffffff', '#d5f5ff', '#7fd8f5', '#22a3dc', '#0f6fae'];
+  const FOG_FACETS = ['#ffffff', '#eef3f8', '#d3dde8', '#b3c1d2', '#93a4ba'];
   const EMBER = '#e8622c';
 
   /** A small repeatable random source, so the land looks the same every time. */
@@ -220,6 +228,17 @@
     shard: (c, x, y, r) => gem(c, x, y, r, FACETS, 2.1),
     chip: (c, x, y, r) => gem(c, x, y, r, GEODE_FACETS, 1.2),
     black: (c, x, y, r) => gem(c, x, y, r, DARK_FACETS, 1.5),
+    fog: (c, x, y, r) => gem(c, x, y, r, FOG_FACETS, 1.1),
+    core(c, x, y, r) {
+      gem(c, x, y, r, CORE_FACETS, 1.9);
+      for (const k of [-1, 1]) poly(c, [[x + k * r * 0.9, y + r * 0.5], [x + k * r * 1.5, y - r * 0.5], [x + k * r * 0.6, y + r * 0.1]], CORE_FACETS[k < 0 ? 1 : 3]);
+    },
+    hail(c, x, y, r) {
+      // In the air: the shadow stays on the ground.
+      oval(c, x, y + 10, r * 0.9, r * 0.35, 'rgba(20,50,80,0.25)');
+      const pts = Array.from({ length: 6 }, (_, i) => [x + Math.cos(i * 1.047 + 0.4) * r, y - 8 + Math.sin(i * 1.047 + 0.4) * r]);
+      for (let i = 0; i < 6; i++) poly(c, [[x - r * 0.15, y - 8 - r * 0.15], pts[i], pts[(i + 1) % 6]], FACETS[[3, 2, 1, 0, 1, 4][i]]);
+    },
     geode(c, x, y, r) {
       gem(c, x - r * 0.45, y + r * 0.1, r * 0.62, GEODE_FACETS, 1.3);
       gem(c, x + r * 0.5, y + r * 0.1, r * 0.58, GEODE_FACETS, 1.2);
@@ -277,6 +296,46 @@
     if (snow) poly(c, [[x - 6 * s, y - 6 * s], [x + s, y - 9 * s], [x + 6 * s, y - 5 * s], [x, y - 4 * s]], '#f4f9fc');
   }
 
+  /** Cold mist around frost fog. */
+  function fog(c, x, y, r, t) {
+    const g = c.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, 'rgba(225,238,250,0.6)');
+    g.addColorStop(0.7, 'rgba(215,230,246,0.32)');
+    g.addColorStop(1, 'rgba(215,230,246,0)');
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+    for (let i = 0; i < 4; i++) {
+      const a = t * 0.5 + i * 1.57;
+      oval(c, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.32, 13, 4.5, 'rgba(255,255,255,0.28)');
+    }
+  }
+
+  /** The pull of a glacier core: a ring that closes in, again and again. */
+  function coreRing(c, x, y, r, k) {
+    c.strokeStyle = `rgba(90,200,245,${0.15 + 0.5 * k})`;
+    c.lineWidth = 1.8;
+    c.beginPath();
+    c.arc(x, y, r * (1 - k * 0.8), 0, TAU);
+    c.stroke();
+  }
+
+  function pond(c, x, y, s, theme) {
+    oval(c, x, y - 2, 14 * s, 8 * s, LAND[theme].bank);
+    oval(c, x, y - 1, 12.5 * s, 6.8 * s, LAND[theme].ice);
+    line(c, [[x - 6, y - 3], [x - 1, y], [x + 5, y - 2]], 1, LAND[theme].crack);
+  }
+
+  function spire(c, x, y, s) {
+    gem(c, x - 4 * s, y - 3 * s, 6 * s, GEODE_FACETS, 2.4);
+    gem(c, x + 5 * s, y - 1 * s, 4.5 * s, GEODE_FACETS, 1.7);
+  }
+
+  function cliff(c, x, y, s, snow) {
+    poly(c, [[x - 13 * s, y + 3 * s], [x - 8 * s, y - 13 * s], [x - 1 * s, y - 20 * s], [x, y + 4 * s]], '#5f6b78');
+    poly(c, [[x - 1 * s, y - 20 * s], [x + 8 * s, y - 9 * s], [x + 13 * s, y + 3 * s], [x, y + 4 * s]], '#424d59');
+    if (snow) poly(c, [[x - 6.5 * s, y - 14.5 * s], [x - 1 * s, y - 20 * s], [x + 5 * s, y - 13 * s], [x, y - 11 * s]], '#f4f9fc');
+  }
+
   /** A patch of thawed ground; the seed keeps its outline still while it grows. */
   function thaw(c, x, y, r, seed, color) {
     const rnd = seeded(seed * 7919 + 13);
@@ -291,9 +350,10 @@
 
   /**
    * The whole ground: snow, thawed patches, channel, trees.
-   * patches: [{ x, y, r, seed }]; spring: 0 to 1, how far the final thaw has spread.
+   * patches: [{ x, y, r, seed }]; spring: 0 to 1, how far the final thaw has spread;
+   * wave: decides which channels are open; plain: leave out trees, for thumbnails.
    */
-  function land(c, map, theme, patches, spring = 0) {
+  function land(c, map, theme, patches, { spring = 0, wave = 1, plain = false } = {}) {
     const L = LAND[theme];
     const g = M.geometry[map];
     const rnd = seeded(11 + map * 97);
@@ -304,6 +364,8 @@
       const s = 12 + rnd() * 30;
       poly(c, [[x, y], [x + s, y - s * 0.25], [x + s * 1.5, y + s * 0.2], [x + s * 0.5, y + s * 0.35]], rnd() < 0.5 ? L.snowHi : L.snowLo);
     }
+    const tint = TINT[theme][M.LEVELS[map].region];
+    if (tint) box(c, 0, 0, WIDTH, HEIGHT, tint);
     const all = spring ? [...patches, { x: g.fire.x, y: g.fire.y, r: spring * 620, seed: 5 }] : patches;
     for (const p of all) thaw(c, p.x, p.y, p.r * 1.22, p.seed, L.melt);
     for (const p of all) thaw(c, p.x, p.y, p.r, p.seed, L.grass);
@@ -320,20 +382,39 @@
       }
     }
 
-    const river = (width, color, dy = 0) => {
+    const river = (paths, width, color, dy = 0) => {
       c.strokeStyle = color;
       c.lineWidth = width;
       c.lineCap = 'round';
       c.lineJoin = 'round';
       c.beginPath();
-      for (const p of g.paths) p.pts.forEach(([x, y], i) => (i ? c.lineTo(x, y + dy) : c.moveTo(x, y + dy)));
+      for (const p of paths) p.pts.forEach(([x, y], i) => (i ? c.lineTo(x, y + dy) : c.moveTo(x, y + dy)));
       c.stroke();
     };
-    river(36, L.bank);
-    river(31, L.edge, 1);
-    river(30, L.ice, 3);
-    if (spring) { c.globalAlpha = spring; river(30, L.water, 3); c.globalAlpha = 1; }
-    for (const p of g.paths) {
+    const open = g.paths.filter((p) => p.from <= wave && p.until >= wave);
+    const shut = g.paths.filter((p) => p.from > wave || p.until < wave);
+    // Channels that are not in use lie under snow; those that will open show cracks.
+    if (shut.length) {
+      c.globalAlpha = 0.5;
+      river(shut, 33, L.bank);
+      river(shut, 28, L.snowHi, 1);
+      c.globalAlpha = 1;
+      for (const p of shut) {
+        if (p.from <= wave) continue;
+        const zig = [];
+        for (let d = 0; d < p.length - 16; d += 9) {
+          const q = M.along(p, d);
+          zig.push([q.x + rnd() * 12 - 6, q.y + rnd() * 12 - 6]);
+        }
+        line(c, zig, 3.2, L.edge);
+      }
+    }
+    river(open, 36, L.bank);
+    river(open, 31, L.edge, 1);
+    river(open, 30, L.ice, 3);
+    if (spring) { c.globalAlpha = spring; river(open, 30, L.water, 3); c.globalAlpha = 1; }
+    if (plain) return;
+    for (const p of open) {
       for (let d = 8; d < p.length - 20; d += 24) {
         const q = M.along(p, d);
         const x = q.x + rnd() * 16 - 8;
@@ -341,13 +422,16 @@
         line(c, [[x - 5, y + 2], [x, y - 1], [x + 5, y + rnd() * 3]], 1, L.crack);
       }
     }
-    const items = [...M.MAPS[map].scenery].sort((a, b) => a[2] - b[2]);
-    for (const [kind, col, row] of items) {
+    for (const [kind, col, row] of g.items) {
       const x = M.mid(col) + rnd() * 10 - 5;
       const y = M.mid(row) + 12 + rnd() * 4;
       const s = 0.95 + rnd() * 0.25;
       const snow = spring < 0.5;
-      if (kind === 'pine') pine(c, x, y, s, snow); else rock(c, x, y - 4, s, snow);
+      if (kind === 'pine') pine(c, x, y, s, snow);
+      else if (kind === 'pond') pond(c, x, y - 8, s, theme);
+      else if (kind === 'spire') spire(c, x, y - 2, s);
+      else if (kind === 'cliff') cliff(c, x, y - 2, s, snow);
+      else rock(c, x, y - 4, s, snow);
     }
   }
 
@@ -375,5 +459,5 @@
     }
   }
 
-  window.MeltdownArt = { LAND, EMBER, poly, oval, box, line, flame, tower, ice, land, bonfire, seeded };
+  window.MeltdownArt = { LAND, EMBER, poly, oval, box, line, flame, tower, ice, fog, coreRing, land, bonfire, seeded };
 })();
