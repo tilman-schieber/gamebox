@@ -1,0 +1,111 @@
+/* Terra: the map and the list of charts. Layout comes from shared/base.css. */
+
+:root { --terra: #b5541f; }
+:root[data-theme="dark"] { --terra: #f0a060; }
+
+.container { max-width: 520px; gap: 12px; }
+.logo span { color: var(--terra); }
+
+.hud { display: grid; gap: 8px; }
+.hud .stats { flex-wrap: nowrap; }
+.hud .stat { flex: 1 1 auto; justify-content: space-between; white-space: nowrap; }
+.hud .stat strong.low { color: var(--danger); }
+
+.bar { position: relative; height: 8px; border-radius: 4px; background: var(--empty); }
+.bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--terra); transition: width 0.5s ease; }
+.bar u { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: var(--text-strong); }
+
+.stage {
+  position: relative;
+  align-self: center;
+  border-radius: 14px;
+  background: #1b2a4e;
+  box-shadow: 0 8px 24px rgb(20 30 60 / 0.3);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.stage > canvas { display: block; width: 100%; height: 100%; border-radius: inherit; touch-action: none; cursor: crosshair; }
+.stage > canvas:focus-visible { outline-offset: -3px; }
+
+.hint { min-height: 20px; margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.4; text-align: center; color: var(--text); }
+
+.actions { display: flex; gap: 8px; }
+.actions .btn { flex: 1; padding: 11px 8px; touch-action: manipulation; }
+
+/* ---------- choosing a chart */
+
+.charts {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+.chart-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 10px; }
+.chart-list h3 { display: flex; justify-content: space-between; margin: 10px 2px 5px; font-size: 13px; color: var(--text-strong); }
+.chart-list h3:first-child { margin-top: 0; }
+.chart-list h3 span { color: var(--text); }
+.chart-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+
+.chart {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 3px 3px 1px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chart canvas { display: block; width: 100%; height: auto; border-radius: 6px; }
+.chart[aria-pressed="true"] { border-color: var(--terra); box-shadow: 0 0 0 1.5px var(--terra); }
+.chart:disabled { cursor: default; }
+.chart:disabled canvas { opacity: 0.3; filter: grayscale(1); }
+
+.chart .number {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 18px;
+  padding: 1px 4px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-strong);
+  background: var(--surface);
+}
+
+.stars, .result-card .result-stars { color: #a86a00; }
+:root[data-theme="dark"] .stars, :root[data-theme="dark"] .result-card .result-stars { color: #ffc04a; }
+.chart .stars { font-size: 11px; line-height: 1.6; white-space: nowrap; }
+.chart:disabled .stars { color: var(--text); font-size: 10.5px; line-height: 1.68; }
+.result-stars { font-size: 2rem; line-height: 1; letter-spacing: 2px; }
+
+.chart-info { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--surface); }
+.chart-info p { flex: 1; min-width: 0; min-height: 52px; margin: 0; font-size: 12.5px; line-height: 1.35; }
+.chart-info strong { display: block; font-size: 15px; color: var(--text-strong); }
+.chart-actions { display: flex; flex-direction: column-reverse; gap: 6px; }
+.chart-actions .btn { padding: 8px 14px; }
+
+@media (max-width: 520px) {
+  .container { gap: 9px; }
+  .hud { gap: 7px; }
+  .hud .stats { gap: 6px; }
+  .hud .stat { gap: 6px; padding: 5px 9px; font-size: 11px; letter-spacing: 0.03em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar i { transition: none; }
+}
