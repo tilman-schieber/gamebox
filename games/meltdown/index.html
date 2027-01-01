@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meltdown</title>
+  <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Melt<span>down</span></h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="stats hud">
+      <p class="stat">Heat <strong id="heat">0</strong></p>
+      <p class="stat">Wave <strong id="wave">0/15</strong></p>
+      <p class="stat">Fire <strong id="fire">10</strong></p>
+    </div>
+
+    <div id="stage" class="stage">
+      <canvas id="map" tabindex="0" aria-label="The map. Pick a tower below, then a free tile. With the keyboard: arrow keys to move, Enter to build or select."></canvas>
+      <div id="maps" class="maps" hidden></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+
+    <p id="hint" class="hint" aria-live="polite"></p>
+    <div class="dock">
+      <div id="shop" class="shop" role="group" aria-label="Towers"></div>
+      <div id="panel" class="panel" role="group" aria-label="Selected tower" hidden></div>
+    </div>
+
+    <div class="actions">
+      <button id="main" class="btn" type="button">Start wave 1</button>
+      <button id="pause" class="btn ghost" type="button" aria-label="Pause"></button>
+      <button id="speed" class="btn ghost" type="button" aria-pressed="false" aria-label="Double speed">2×</button>
+      <button id="open-maps" class="btn ghost" type="button">Maps</button>
+    </div>
+
+    <p class="help">Ice slides towards the fire. Pick a tower, then a free tile, and melt the ice before it gets there. Melted ice pays for more towers. Tap a tower to upgrade or sell it; on its last level it takes one of two forms.</p>
+    <p class="help">Salt makes all heat work better, and a furnace strengthens the eight tiles around it. Towers built since the last wave sell at full price.</p>
+    <p class="help"><kbd>1</kbd>–<kbd>6</kbd> pick a tower, <kbd>Space</kbd> starts a wave or pauses, <kbd>F</kbd> doubles the speed, <kbd>U</kbd> upgrades, <kbd>Esc</kbd> deselects.</p>
+  </main>
+
+  <script src="meltdown.js"></script>
+  <script src="art.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
