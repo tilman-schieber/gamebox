@@ -70,6 +70,7 @@
     const up = new Float32Array(w * h);
     for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) up[i] = sampler(field, x / px, y / px);
     const image = new ImageData(w, h);
+    const cell = CELL * px;
     const line = [60, 40, 44];
     for (let y = 0, i = 0; y < h; y++) {
       for (let x = 0; x < w; x++, i++) {
@@ -77,7 +78,9 @@
         const right = x < w - 1 ? up[i + 1] : e;
         const down = y < h - 1 ? up[i + w] : e;
         let k = tint(sea, e);
-        const light = 1 + clamp((right - e + down - e) * px * 9, -0.28, 0.28);
+        // The slope across one whole cell: from pixel to pixel the cells would show.
+        const slope = up[y * w + Math.min(w - 1, x + cell)] + up[Math.min(h - 1, y + cell) * w + x] - e * 2;
+        const light = 1 + clamp(slope * 4.5, -0.28, 0.28);
         const band = Math.floor(e * 13);
         if (band !== Math.floor(right * 13) || band !== Math.floor(down * 13)) k = mix(k, line, 0.42);
         image.data[i * 4] = k[0] * light;
