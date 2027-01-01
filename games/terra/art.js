@@ -16,6 +16,10 @@
   ];
   const WATER = ['#1b2a4e', '#173349', '#2a2442', '#12353f', '#1c1f47'];
   const MIST = ['150,172,206', '160,196,206', '186,164,196', '146,200,200', '164,168,220'];
+  const CALM = [ // deep and shallow water
+    [[36, 84, 128], [112, 184, 190]], [[34, 98, 122], [132, 200, 196]], [[48, 62, 104], [112, 142, 168]],
+    [[20, 92, 104], [104, 196, 176]], [[42, 60, 124], [112, 150, 196]],
+  ];
   const INK = '#ffe2a6';
 
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -170,16 +174,53 @@
     return c;
   }
 
-  function drawFog(g, fogs, sea, t) {
+  /** The open sea of a finished chart: shallow near the coast, deep further out. */
+  function paintSea(grid, sea) {
+    const c = canvas(COLS, ROWS);
+    const g = c.getContext('2d');
+    // How much land is around: the average over two wide boxes, one after the other.
+    let a = Float32Array.from(grid, (v) => (v === LAND ? 1 : 0));
+    for (let pass = 0; pass < 2; pass++) {
+      for (const [n, m, step, jump] of [[ROWS, COLS, 1, COLS], [COLS, ROWS, COLS, 1]]) {
+        const b = new Float32Array(SIZE);
+        const reach = 8;
+        for (let i = 0; i < n; i++) {
+          const at = (k) => a[i * jump + clamp(k, 0, m - 1) * step];
+          let sum = 0;
+          for (let k = -reach; k <= reach; k++) sum += at(k);
+          for (let k = 0; k < m; k++) {
+            b[i * jump + k * step] = sum / (2 * reach + 1);
+            sum += at(k + reach + 1) - at(k - reach);
+          }
+        }
+        a = b;
+      }
+    }
+    const image = g.createImageData(COLS, ROWS);
+    const [deep, shallow] = CALM[sea];
+    for (let i = 0; i < SIZE; i++) {
+      const x = i % COLS;
+      const y = Math.floor(i / COLS);
+      const swell = (layered(x / 26, y / 9, 91, 3) - 0.44) * 0.3;
+      image.data.set([...mix(deep, shallow, clamp(a[i] * 1.5 + swell, 0, 1)), 255], i * 4);
+    }
+    g.putImageData(image, 0, 0);
+    return c;
+  }
+
+  /** calm: the open sea, once the fog lifts; lift: 0–1, how far it is gone. */
+  function drawFog(g, fogs, sea, t, calm, lift = 0) {
     g.fillStyle = WATER[sea];
     g.fillRect(0, 0, WIDTH, HEIGHT);
+    if (calm) { g.globalAlpha = lift; g.drawImage(calm, 0, 0, WIDTH, HEIGHT); g.globalAlpha = 1; }
+    if (lift >= 1) return;
     fogs.forEach((f, i) => {
       const size = [460, 330][i];
       // A pattern, not single tiles: those would show their seams.
       const fill = g.createPattern(f, 'repeat');
       fill.setTransform(new DOMMatrix([size / f.width, 0, 0, size / f.height, (t * [5, -8][i]) % size, (t * [1.5, 2.2][i]) % size]));
       g.fillStyle = fill;
-      g.globalAlpha = [0.9, 0.6][i];
+      g.globalAlpha = [0.9, 0.6][i] * (1 - lift);
       g.fillRect(0, 0, WIDTH, HEIGHT);
     });
     g.globalAlpha = 1;
@@ -316,9 +357,9 @@
     g.restore();
   }
 
-  /** A small map for the list of charts: in full once it is done. */
+  /** A small map for the list of charts; done: the player's own coast (see Terra.sketch), or null. */
   function thumbnail(level, done) {
-    const k = 5;
+    const { k } = T.SKETCH;
     const c = canvas(WIDTH / k, HEIGHT / k);
     const g = c.getContext('2d');
     const image = g.createImageData(c.width, c.height);
@@ -327,9 +368,9 @@
     const water = [1, 3, 5].map((i) => parseInt(WATER[sea].slice(i, i + 2), 16));
     for (let y = 0, i = 0; y < c.height; y++) {
       for (let x = 0; x < c.width; x++, i += 4) {
-        const v = grid[T.cellOf((x + 0.5) * k, (y + 0.5) * k)];
-        const rgb = done || v === LAND ? tint(sea, height(level, x * k, y * k)) : v === REEF ? [94, 112, 140]
-          : mix(water, MIST[sea].split(',').map(Number), 0.35 * noise(x / 14, y / 7, 5));
+        const v = done ? (done[i / 4] ? LAND : T.FOG) : grid[T.cellOf((x + 0.5) * k, (y + 0.5) * k)];
+        const rgb = v === LAND ? tint(sea, height(level, x * k, y * k)) : v === REEF ? [94, 112, 140]
+          : done ? mix(CALM[sea][0], CALM[sea][1], 0.35) : mix(water, MIST[sea].split(',').map(Number), 0.35 * noise(x / 14, y / 7, 5));
         image.data.set([...rgb, 255], i);
       }
     }
@@ -338,6 +379,6 @@
   }
 
   window.TerraArt = {
-    INK, canvas, paintLand, paintChart, paintFog, drawFog, paintReefs, glow, paintShip, drawShip, drawLine, drawBoat, thumbnail,
+    INK, canvas, paintLand, paintChart, paintFog, paintSea, drawFog, paintReefs, glow, paintShip, drawShip, drawLine, drawBoat, thumbnail,
   };
 })();

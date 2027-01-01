@@ -323,11 +323,10 @@
     if (!s.lines) { s.phase = 'over'; events.push({ type: 'over' }); }
   }
 
-  /** One to three stars, by the share of lines left. */
+  /** One star for the chart, one more for each line left, up to three. */
   function stars(s) {
     if (s.phase !== 'won') return 0;
-    const left = s.lines / LEVELS[s.level].lines;
-    return left >= 0.45 ? 3 : left >= 0.2 ? 2 : 1;
+    return Math.min(3, 1 + s.lines);
   }
 
   // ---------- time
@@ -472,10 +471,44 @@
     }
   }
 
+  // ---------- a small copy of a finished map, for the list of charts
+
+  const SKETCH = { k: 5, cols: WIDTH / 5, rows: HEIGHT / 5 };
+
+  /** Land and sea as run lengths, starting with sea. */
+  function sketch(grid) {
+    const runs = [];
+    let land = false;
+    let n = 0;
+    for (let r = 0; r < SKETCH.rows; r++) {
+      for (let c = 0; c < SKETCH.cols; c++) {
+        const v = grid[cellOf((c + 0.5) * SKETCH.k, (r + 0.5) * SKETCH.k)] === LAND;
+        if (v !== land) { runs.push(n.toString(36)); n = 0; land = v; }
+        n++;
+      }
+    }
+    runs.push(n.toString(36));
+    return runs.join('.');
+  }
+
+  /** The cells of a sketch (1 = land), or null if it is no good. */
+  function unsketch(text) {
+    if (typeof text !== 'string') return null;
+    const cells = new Uint8Array(SKETCH.cols * SKETCH.rows);
+    let at = 0;
+    for (const [i, run] of text.split('.').entries()) {
+      const n = parseInt(run, 36);
+      if (!(n >= 0)) return null;
+      if (i % 2) cells.fill(1, at, at + n);
+      at += n;
+    }
+    return at === cells.length ? cells : null;
+  }
+
   const Terra = {
     SEAS, LEVELS, WIDTH, HEIGHT, CELL, COLS, ROWS, SIZE, FOG, LAND, REEF, HULL, BOAT_SPEED, REEF_SPEED, SHORT,
     noise, cellOf, buildGrid, regions, nearest, isLand, isOpen, survey, length, create, percent, sailing, points, visible,
-    shipSpeed, press, drag, release, stars, step, pack, unpack,
+    shipSpeed, press, drag, release, stars, step, pack, unpack, SKETCH, sketch, unsketch,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Terra;

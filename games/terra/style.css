@@ -109,3 +109,10 @@
 @media (prefers-reduced-motion: reduce) {
   .bar i { transition: none; }
 }
+
+/* The finished map stays in sight: the card sits at its foot. */
+.stage .result-card:not(.lose) { justify-content: flex-end; padding-bottom: 12px; background: none; backdrop-filter: none; }
+.stage .result-card:not(.lose) .result-inner { gap: 6px; padding: 12px 16px; }
+.stage .result-card:not(.lose) h2 { font-size: 1.5rem; }
+.stage .result-card:not(.lose) .result-actions { flex-wrap: nowrap; gap: 6px; }
+.stage .result-card:not(.lose) .btn { padding: 9px 11px; font-size: 14px; }

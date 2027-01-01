@@ -7,6 +7,7 @@
   const { WIDTH, HEIGHT, SEAS, LEVELS } = T;
   const STEP = 1 / 60;
   const REVEAL = 0.9; // seconds until a new piece of land is out of the fog
+  const LIFT = 1.6; // seconds until the fog is gone from a finished chart
   const reduced = Gamebox.reducedMotion;
 
   const store = Gamebox.init({
@@ -45,6 +46,8 @@
   let fogs = null;
   let sprite = null;
   let reveal = null; // { x, y, t }
+  let calm = null; // the open sea of a finished chart
+  let lift = 0; // how far the fog is gone from it
 
   // effects
   let burn = null; // a torn line: { line, x, y, t }
@@ -55,7 +58,7 @@
   const held = new Set(); // arrow keys
   let finger = null;
 
-  // ---------- progress: charts: { [level id]: { stars, best } }
+  // ---------- progress: charts: { [level id]: { stars, best, map: the coast of the best game } }
 
   const progress = () => store.get('charts', {}) || {};
   const starsOf = (i) => (progress()[LEVELS[i].id] || {}).stars || 0;
@@ -109,6 +112,8 @@
     fogs = [A.paintFog(sea, 31 + sea), A.paintFog(sea, 77 + sea)];
     A.paintChart(chart, land, game.grid, game.level, px);
     reveal = null;
+    calm = null;
+    lift = 0;
   }
 
   /** Bring the newest land out of the fog, from (x, y) outwards. */
@@ -146,7 +151,7 @@
     if (i === 0) return 'Draw a line from one coast to another.';
     if (first((l) => l.hunt)) return 'This ship turns towards an open line. Be quick!';
     if (first((l) => l.isles.length)) return 'An isle ends your line, and the next one costs another.';
-    if (first((l) => l.rage)) return 'This ship gets faster the longer you wait.';
+    if (first((l) => l.rage >= 0.5)) return 'This ship gets faster quickly. Do not wait too long.';
     if (first((l) => l.ships > 1)) return 'Two ships: a line that parts them wins at once.';
     if (first((l) => l.reefs.length)) return 'Reefs slow your boat down. The ship does not mind them.';
     if (first((l) => l.fade)) return 'This ship slips into the fog. Watch for its lantern.';
@@ -193,8 +198,7 @@
         Gamebox.sound('move');
       } else if (ev.type === 'claim') {
         const big = ev.percent >= 15;
-        // The last piece takes the rest of the fog with it.
-        uncover(ev.x, ev.y, game.phase === 'won' ? new Uint8Array(T.SIZE).fill(T.LAND) : game.grid);
+        uncover(ev.x, ev.y, game.grid);
         pop(ev.x, ev.y - 10, ev.percent < 1 ? '<1%' : `+${Math.round(ev.percent)}%`);
         spray(ev.x, ev.y, big ? 22 : 10, '#ffe2a6');
         Gamebox.sound(big ? 'clear' : 'place');
@@ -218,8 +222,14 @@
     const old = bestOf(i);
     Gamebox.record({ mode: SEAS[LEVELS[i].sea].id, won, value: won ? game.score : null });
     if (won) {
+      // The fog lifts, and what is not charted turns out to be sea.
+      calm = A.paintSea(game.grid, LEVELS[i].sea);
+      lift = reduced ? 1 : 0;
       const all = progress();
-      all[LEVELS[i].id] = { stars: Math.max(starsOf(i), n), best: Math.max(old, game.score) };
+      const was = all[LEVELS[i].id] || {};
+      const map = game.score >= old || !was.map ? T.sketch(game.grid) : was.map;
+      all[LEVELS[i].id] = { stars: Math.max(starsOf(i), n), best: Math.max(old, game.score), map };
+      thumbs.delete(`${i}done`);
       store.set('charts', all);
     }
     store.remove('game');
@@ -234,7 +244,7 @@
       tone: won ? 'win' : 'lose',
       title: won ? (game.parted ? 'Ships parted!' : next ? 'Charted!' : 'All of Terra!') : 'Out of lines',
       lines: won
-        ? [`${game.score.toLocaleString('en-US')} points`, `${game.lines} ${game.lines === 1 ? 'line' : 'lines'} left`]
+        ? [`${game.score.toLocaleString('en-US')} points · ${game.lines || 'no'} ${game.lines === 1 ? 'line' : 'lines'} left`]
         : [`${short}% short of the goal.`, 'Bigger pieces need fewer lines.'],
       newBest: won && old > 0 && game.score > old,
       content: won ? stars : null,
@@ -243,7 +253,7 @@
         { label: won ? 'Play again' : 'Try again', primary: !won || !next, onClick: () => start(i) },
         { label: 'Charts', onClick: openCharts },
       ].filter(Boolean),
-      delay: won ? 1700 : 1000,
+      delay: won ? 2300 : 1000,
     });
   }
 
@@ -322,7 +332,7 @@
         b.disabled = !can;
         b.setAttribute('aria-label', `Chart ${i + 1}, ${LEVELS[i].name}, ${can ? `${starsOf(i)} of 3 stars` : 'locked'}`);
         const key = `${i}${starsOf(i) ? 'done' : ''}`;
-        if (!thumbs.has(key)) thumbs.set(key, A.thumbnail(i, !!starsOf(i)));
+        if (!thumbs.has(key)) thumbs.set(key, A.thumbnail(i, T.unsketch((progress()[LEVELS[i].id] || {}).map)));
         const n = document.createElement('span');
         n.className = 'number';
         n.textContent = i + 1;
@@ -387,7 +397,7 @@
   function render() {
     const L = LEVELS[game.level];
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    A.drawFog(ctx, fogs, L.sea, reduced ? 0 : clock);
+    A.drawFog(ctx, fogs, L.sea, reduced ? 0 : clock, calm, lift);
     if (reefs) ctx.drawImage(reefs, 0, 0, WIDTH, HEIGHT);
 
     if (reveal) {
@@ -430,8 +440,8 @@
       A.glow(ctx, burn.x, burn.y, 46, '170,255,225', Math.max(0, 1 - burn.t / 0.5));
     }
 
-    if (game.phase !== 'won' || (reveal && reveal.t < 0.5)) {
-      const gone = game.phase === 'won' ? 1 - reveal.t / 0.5 : 1;
+    if (lift < 1) {
+      const gone = 1 - lift;
       const calm = T.LEVELS[game.level].speed;
       const anger = Math.max(0, Math.min(1, (T.shipSpeed(game) / calm - 1) / 0.6));
       game.ships.forEach((g, i) => {
@@ -464,6 +474,7 @@
 
   function effects(dt) {
     if (reveal) { reveal.t += dt; if (reveal.t > REVEAL) reveal = null; }
+    if (calm) lift = Math.min(1, lift + dt / LIFT);
     if (burn) { burn.t += dt; if (burn.t > 0.7) burn = null; }
     for (const p of pops) p.t += dt;
     pops = pops.filter((p) => p.t < 1.3);
