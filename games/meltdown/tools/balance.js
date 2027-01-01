@@ -128,7 +128,7 @@ function randomList(rnd) {
 }
 
 /** Share of random lists that should win level n (from 0). */
-const target = (n) => 0.2 * Math.pow(0.03 / 0.2, n / (M.LEVELS.length - 1));
+const target = (n) => 0.5 * Math.pow(0.03 / 0.5, n / (M.LEVELS.length - 1));
 
 const LISTS = 90;
 

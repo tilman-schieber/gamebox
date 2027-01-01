@@ -26,27 +26,27 @@
   const LEVELS = [
     // ---------- Pine Valley
     {
-      name: 'Pine Pass', region: 0, waves: 10, heat: 130, power: 1.51, trees: 0.16,
+      name: 'Pine Pass', region: 0, waves: 10, heat: 130, power: 1.14, trees: 0.16,
       kinds: ['crystal', 'shard', 'block'],
       lanes: [lane([[7, -1], [7, 2], [2, 2], [2, 4], [7, 4], [7, 7], [1, 7], [1, 10], [5, 10]])],
     },
     {
-      name: 'Long Bend', region: 0, waves: 10, heat: 130, power: 1, trees: 0.16,
+      name: 'Long Bend', region: 0, waves: 10, heat: 130, power: 0.84, trees: 0.16,
       kinds: ['crystal', 'snowball', 'shard', 'block'],
       lanes: [lane([[1, -1], [1, 9], [4, 9], [4, 2], [7, 2], [7, 10]])],
     },
     {
-      name: 'Mirror Lake', region: 0, waves: 11, heat: 130, power: 0.98, trees: 0.2,
+      name: 'Mirror Lake', region: 0, waves: 11, heat: 130, power: 0.84, trees: 0.2,
       kinds: ['crystal', 'shard', 'block', 'snowball'],
       lanes: [lane([[-1, 1], [4, 1], [4, 5], [1, 5], [1, 8], [7, 8], [7, 3], [6, 3]])],
     },
     {
-      name: 'Six Hearths', region: 0, waves: 11, heat: 150, power: 1, trees: 0.16, rules: { towers: 6 },
+      name: 'Six Hearths', region: 0, waves: 11, heat: 150, power: 0.79, trees: 0.16, rules: { towers: 6 },
       kinds: ['crystal', 'block', 'snowball', 'shard'],
       lanes: [lane([[-1, 1], [7, 1], [7, 10], [1, 10], [1, 4], [4, 4], [4, 7]])],
     },
     {
-      name: 'Twin Rivers', region: 0, waves: 12, heat: 200, power: 0.5, trees: 0.16, boss: 1,
+      name: 'Twin Rivers', region: 0, waves: 12, heat: 200, power: 0.45, trees: 0.16, boss: 1,
       kinds: ['crystal', 'shard', 'snowball', 'block'],
       lanes: [
         lane([[1, -1], [1, 3], [3, 3], [3, 6], [1, 6], [1, 9], [4, 9], [4, 11]]),
@@ -55,12 +55,12 @@
     },
     // ---------- Frozen Lakes
     {
-      name: 'Crossroads', region: 1, waves: 12, heat: 140, power: 1.08, trees: 0.16,
+      name: 'Crossroads', region: 1, waves: 12, heat: 140, power: 1, trees: 0.16,
       kinds: ['crystal', 'black', 'shard', 'block'],
       lanes: [lane([[4, -1], [4, 8], [1, 8], [1, 4], [7, 4], [7, 10], [4, 10]])],
     },
     {
-      name: 'Two Doors', region: 1, waves: 12, heat: 200, power: 0.39, trees: 0.16,
+      name: 'Two Doors', region: 1, waves: 12, heat: 200, power: 0.34, trees: 0.16,
       kinds: ['crystal', 'geode', 'shard', 'snowball', 'black'],
       lanes: [
         lane([[7, -1], [7, 2], [1, 2], [1, 6], [4, 6]]),
@@ -68,7 +68,7 @@
       ],
     },
     {
-      name: 'Thin Ice', region: 1, waves: 12, heat: 150, power: 0.82, trees: 0.18,
+      name: 'Thin Ice', region: 1, waves: 12, heat: 150, power: 0.7, trees: 0.18,
       kinds: ['crystal', 'shard', 'black', 'geode', 'block'],
       lanes: [
         lane([[1, -1], [1, 2], [7, 2], [7, 5], [1, 5], [1, 8], [7, 8], [7, 10], [4, 10]], 1, 6),
@@ -76,28 +76,28 @@
       ],
     },
     {
-      name: 'Cloud Cover', region: 1, waves: 12, heat: 150, power: 0.93, trees: 0.2, rules: { ban: ['lens'] },
+      name: 'Cloud Cover', region: 1, waves: 12, heat: 150, power: 0.9, trees: 0.2, rules: { ban: ['lens'] },
       kinds: ['crystal', 'snowball', 'geode', 'block', 'shard'],
       lanes: [lane([[-1, 9], [2, 9], [2, 2], [5, 2], [5, 9], [7, 9], [7, 4]])],
     },
     {
-      name: 'The Knot', region: 1, waves: 13, heat: 150, power: 0.79, trees: 0.18, boss: 1,
+      name: 'The Knot', region: 1, waves: 13, heat: 150, power: 0.77, trees: 0.18, boss: 1,
       kinds: ['crystal', 'black', 'geode', 'snowball', 'block', 'shard'],
       lanes: [lane([[1, -1], [1, 7], [7, 7], [7, 2], [4, 2], [4, 10]])],
     },
     // ---------- Fog Glacier
     {
-      name: 'First Fog', region: 2, waves: 13, heat: 150, power: 0.79, trees: 0.18,
+      name: 'First Fog', region: 2, waves: 13, heat: 150, power: 0.75, trees: 0.18,
       kinds: ['crystal', 'shard', 'fog', 'block', 'black'],
       lanes: [lane([[7, -1], [7, 9], [1, 9], [1, 2], [4, 2], [4, 6]])],
     },
     {
-      name: 'The Narrows', region: 2, waves: 13, heat: 150, power: 0.55, trees: 0.58,
+      name: 'The Narrows', region: 2, waves: 13, heat: 150, power: 0.49, trees: 0.58,
       kinds: ['crystal', 'snowball', 'core', 'geode', 'fog'],
       lanes: [lane([[4, -1], [4, 2], [1, 2], [1, 6], [7, 6], [7, 10], [3, 10]])],
     },
     {
-      name: 'Three Springs', region: 2, waves: 13, heat: 210, power: 0.45, trees: 0.16,
+      name: 'Three Springs', region: 2, waves: 13, heat: 210, power: 0.44, trees: 0.16,
       kinds: ['crystal', 'shard', 'core', 'black', 'fog', 'snowball'],
       lanes: [
         lane([[-1, 2], [2, 2], [2, 6], [4, 6], [4, 10]]),
@@ -106,12 +106,12 @@
       ],
     },
     {
-      name: 'Eight Hearths', region: 2, waves: 13, heat: 170, power: 0.82, trees: 0.2, rules: { towers: 8 },
+      name: 'Eight Hearths', region: 2, waves: 13, heat: 170, power: 0.77, trees: 0.2, rules: { towers: 8 },
       kinds: ['crystal', 'geode', 'core', 'shard', 'fog', 'block'],
       lanes: [lane([[-1, 1], [7, 1], [7, 4], [1, 4], [1, 7], [7, 7], [7, 10], [2, 10]])],
     },
     {
-      name: 'Glacier Heart', region: 2, waves: 14, heat: 160, power: 0.4, trees: 0.18, boss: 1,
+      name: 'Glacier Heart', region: 2, waves: 14, heat: 160, power: 0.37, trees: 0.18, boss: 1,
       kinds: ['crystal', 'black', 'core', 'snowball', 'fog', 'shard', 'block'],
       lanes: [
         lane([[1, -1], [1, 10], [7, 10], [7, 1], [4, 1], [4, 7]], 1, 7),
@@ -125,7 +125,7 @@
       lanes: [lane([[4, -1], [4, 2], [7, 2], [7, 6], [2, 6], [2, 10], [6, 10]])],
     },
     {
-      name: 'Three Embers', region: 3, waves: 14, heat: 160, power: 0.57, trees: 0.2, rules: { fire: 3 },
+      name: 'Three Embers', region: 3, waves: 14, heat: 160, power: 0.53, trees: 0.2, rules: { fire: 3 },
       kinds: ['crystal', 'snowball', 'hail', 'fog', 'shard', 'black'],
       lanes: [lane([[-1, 10], [7, 10], [7, 7], [1, 7], [1, 4], [7, 4], [7, 1], [3, 1]])],
     },

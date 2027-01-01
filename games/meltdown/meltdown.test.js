@@ -38,22 +38,22 @@ function nearest(s, t) {
 const KINDS = { b: 'brazier', l: 'lens', t: 'steam', s: 'salt', w: 'wind', f: 'furnace', 0: 'up0', 1: 'up1' };
 const WINNING = [
   'b11b1sft10011b1010',
-  '1ls1111t010w00f1f1w0w',
-  'b0101bs1lb10101101',
-  'l10t01lt1bb0l1b',
-  'b110ls0l1010t0l0tb',
-  'bt0wlt10b1s111f',
-  'b0lwbw11101t00001l',
+  'b1lb1l100s1t1l111b',
+  'bl111f0010ll0011ll',
+  'lt0l10111w0t1t00s1',
+  'b0l0s1s11flwl010lt',
+  'b0tlw1t01101s1sl0t',
+  'ttf0lt1f001wtt101t',
   't01f11w01ts100l1l1',
-  't0bl1b0ss11b000s1t0',
+  'l0tl01bf0tbtwbbwsb',
   't01s1b1f111sl011f0',
-  'b1000110t01s100fb',
+  'b0tfs0s00t11f1s11ws',
   'l1111tw0t00000ss1f',
   'b0010010bb01ws0110',
   'btb011001f0w1s00lw',
-  't1s00101wtb1111fww',
+  't100101wt11111fw0w',
   'bt1111s11wf1010011',
-  '1b111l1b1w011b01bl0',
+  'bb00l1lt101f1fl1bs',
   'l11010t000000s1f00',
   't1b10ts011wws1ff1',
   't01lfws011011s0011',
@@ -372,8 +372,9 @@ test('every level can be won', () => {
   });
 });
 
-test('no level gives three stars for one kind of tower alone', () => {
+test('after the first region one kind of tower alone never gives three stars', () => {
   M.LEVELS.forEach((level, map) => {
+    if (!level.region) return;
     for (const kind of ['brazier', 'lens', 'steam']) {
       if (M.forbidden(M.create(map), kind)) continue;
       const s = play(map, [kind, 'up0', 'up1']);
