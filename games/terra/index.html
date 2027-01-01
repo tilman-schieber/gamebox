@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terra</title>
+  <script src="../shared/theme.js"></script>
+  <script src="../shared/gamebox.js"></script>
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div class="title-block">
+        <a class="back" href="../../index.html">← All games</a>
+        <h1 class="logo">Terr<span>a</span></h1>
+      </div>
+      <button class="theme-toggle" type="button" data-theme-toggle></button>
+    </header>
+
+    <div class="hud">
+      <div class="stats">
+        <p class="stat">Lines <strong id="lines">0</strong></p>
+        <p class="stat">Charted <strong id="charted">0%</strong></p>
+        <p class="stat">Score <strong id="score">0</strong></p>
+      </div>
+      <div class="bar" aria-hidden="true"><i id="fill"></i><u id="goal"></u></div>
+    </div>
+
+    <div id="stage" class="stage">
+      <canvas id="map" tabindex="0" aria-label="The map. Draw with a finger or the mouse from one coast to another; the boat follows. With the keyboard, steer with the arrow keys."></canvas>
+      <div id="charts" class="charts" hidden></div>
+      <div id="result" class="result-card" role="status" hidden></div>
+    </div>
+
+    <p id="hint" class="hint" aria-live="polite"></p>
+
+    <div class="actions">
+      <button id="pause" class="btn ghost" type="button">Pause</button>
+      <button id="restart" class="btn ghost" type="button">Restart</button>
+      <button id="open-charts" class="btn ghost" type="button">Charts</button>
+    </div>
+
+    <p class="help">Draw a line through the fog with your finger, from one coast to another. Your boat follows it. The side without the ghost ship becomes land.</p>
+    <p class="help">If the ship sails through your open line, the line is lost. You are safe on land. Lines are few, so small pieces will not get you there. Go back along your line to wind it in for free.</p>
+    <p class="help">Where there are two ships, a line that parts them wins the chart at once. Reefs slow your boat down. Some ships slip into the fog: watch for the lantern.</p>
+    <p class="help">Keyboard: <kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd> steer while the map is selected, <kbd>Space</kbd> pauses.</p>
+  </main>
+
+  <script src="levels.js"></script>
+  <script src="terra.js"></script>
+  <script src="art.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
