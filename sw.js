@@ -61,6 +61,7 @@ const ASSETS = [
   './games/links/style.css',
   './games/meltdown/art.js',
   './games/meltdown/index.html',
+  './games/meltdown/levels.js',
   './games/meltdown/meltdown.js',
   './games/meltdown/style.css',
   './games/meltdown/ui.js',

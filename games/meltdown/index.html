@@ -43,14 +43,16 @@
       <button id="main" class="btn" type="button">Start wave 1</button>
       <button id="pause" class="btn ghost" type="button" aria-label="Pause"></button>
       <button id="speed" class="btn ghost" type="button" aria-pressed="false" aria-label="Double speed">2×</button>
-      <button id="open-maps" class="btn ghost" type="button">Maps</button>
+      <button id="open-maps" class="btn ghost" type="button">Levels</button>
     </div>
 
-    <p class="help">Ice slides towards the fire. Pick a tower, then a free tile, and melt the ice before it gets there. Melted ice pays for more towers. Tap a tower to upgrade or sell it; on its last level it takes one of two forms.</p>
-    <p class="help">Salt makes all heat work better, and a furnace strengthens the eight tiles around it. Towers built since the last wave sell at full price.</p>
+    <p class="help">Ice slides towards the fire. Pick a tower, then a free tile, and melt the ice before it gets there. Melted ice pays for more towers. Tap a tower to upgrade or sell it; on its last level it takes one of two forms. Every further tower of a kind costs more, so mix them.</p>
+    <p class="help">Salt makes all heat work better, and a furnace strengthens the eight tiles around it. Towers built since the last wave sell at full price. Cracks in the snow show where a new channel will break open.</p>
+    <p class="help">Frost fog weakens towers near it, a glacier core mends the ice around it, and hail flies straight at the fire.</p>
     <p class="help"><kbd>1</kbd>–<kbd>6</kbd> pick a tower, <kbd>Space</kbd> starts a wave or pauses, <kbd>F</kbd> doubles the speed, <kbd>U</kbd> upgrades, <kbd>Esc</kbd> deselects.</p>
   </main>
 
+  <script src="levels.js"></script>
   <script src="meltdown.js"></script>
   <script src="art.js"></script>
   <script src="ui.js"></script>

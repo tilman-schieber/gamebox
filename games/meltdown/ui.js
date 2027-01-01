@@ -4,19 +4,22 @@
 
   const M = window.Meltdown;
   const A = window.MeltdownArt;
-  const { TILE, WIDTH, HEIGHT, TOWERS, TOWER_IDS, ICE, MAPS } = M;
+  const { TILE, WIDTH, HEIGHT, TOWERS, TOWER_IDS, ICE, REGIONS, LEVELS } = M;
   const STEP = 1 / 60;
   const SAVE_EVERY = 2;
   const reduced = Gamebox.reducedMotion;
   const PAUSE_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h3.5v14H5zM11.5 3H15v14h-3.5z"/></svg>';
   const PLAY_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5v15L17 10z"/></svg>';
 
+  // The three maps of the first version keep their place in the statistics.
+  const OLD_MAPS = { pass: 'Pine Pass (first version)', lake: 'Mirror Lake (first version)', forks: 'Twin Rivers (first version)' };
+
   const store = Gamebox.init({
     id: 'meltdown',
     title: 'Meltdown',
     metric: { label: 'Best wave', better: 'high', format: String },
-    modes: (id) => (MAPS.find((m) => m.id === id) || { name: id }).name,
-    onReset: () => store.remove('stars'),
+    modes: (id) => (REGIONS.find((g) => g.id === id) || { name: OLD_MAPS[id] || id }).name,
+    onReset: () => store.remove('levels'),
   });
 
   let titleAway = false; // the map fits only with the page title scrolled off
@@ -66,6 +69,35 @@
 
   const pickedTower = () => (game && picked ? game.towers.find((t) => t.id === picked) || null : null);
 
+  // ---------- progress
+  // levels: { [level id]: { stars, best } }; the stars of the first version are gone with its maps.
+  store.remove('stars');
+
+  const progress = () => store.get('levels', {}) || {};
+  const starsOf = (i) => (progress()[LEVELS[i].id] || {}).stars || 0;
+  const bestOf = (i) => (progress()[LEVELS[i].id] || {}).best || 0;
+
+  /** One level more than the next unsolved one is open, so a hard one can be put aside. */
+  function unlocked(i) {
+    return i <= LEVELS.filter((l, k) => starsOf(k)).length + 1;
+  }
+
+  function keepResult(i, stars, best) {
+    const all = progress();
+    all[LEVELS[i].id] = { stars: Math.max(starsOf(i), stars), best: Math.max(bestOf(i), best) };
+    store.set('levels', all);
+  }
+
+  /** The special rules of a level in words, or null. */
+  function orders(level) {
+    const { towers, ban, fire, rush } = level.rules;
+    if (towers) return `At most ${towers} towers at once.`;
+    if (ban) return `No ${ban.map((k) => TOWERS[k].name.toLowerCase()).join(', ')} here.`;
+    if (fire) return `The fire only stands ${fire} bites.`;
+    if (rush) return `Waves follow each other after ${rush} seconds.`;
+    return null;
+  }
+
   // ---------- sizes
 
   function fit() {
@@ -111,21 +143,23 @@
 
   function showHud() {
     setText(els.heat, String(game.heat));
-    setText(els.wave, game.endless ? String(game.wave) : `${game.wave}/${M.LAST_WAVE}`);
-    setText(els.fire, `${game.fire}/${M.FIRE_MAX}`);
-    els.fire.classList.toggle('low', game.fire <= 3);
+    setText(els.wave, game.endless ? String(game.wave) : `${game.wave}/${M.lastWave(game)}`);
+    setText(els.fire, `${game.fire}/${M.fireMax(game)}`);
+    els.fire.classList.toggle('low', game.fire <= M.fireMax(game) * 0.34);
 
     const call = M.canCall(game);
     const next = game.wave + 1;
     const early = M.earlyBonus(game);
-    setText(els.main, game.phase === 'build' ? `Start wave ${next}`
+    const counting = M.counting(game);
+    setText(els.main, counting ? `Wave ${next} in ${Math.ceil(game.rest)} s`
+      : game.phase === 'build' ? `Start wave ${next}`
       : game.phase === 'wave' ? (call ? `Call wave ${next} · +${early}` : `Wave ${game.wave} running`)
-        : game.phase === 'won' ? 'All waves melted' : 'The fire is out');
+        : game.phase === 'won' ? 'Level won' : 'The fire is out');
     // Nothing can be built or started behind the list of maps.
     const choosing = !els.maps.hidden;
-    if (choosing) setText(els.main, 'Choose a map');
+    if (choosing) setText(els.main, 'Choose a level');
     els.main.disabled = choosing || !call;
-    els.pause.disabled = choosing || game.phase !== 'wave';
+    els.pause.disabled = choosing || !(game.phase === 'wave' || counting);
     els.dock.inert = choosing;
     els.hint.style.visibility = choosing ? 'hidden' : '';
     if (els.pause.dataset.paused !== String(paused)) {
@@ -137,8 +171,13 @@
     els.speed.setAttribute('aria-pressed', String(fast));
 
     for (const b of els.shop.children) {
-      b.classList.toggle('poor', TOWERS[b.dataset.kind].levels[0].cost > game.heat);
-      b.setAttribute('aria-pressed', String(armed === b.dataset.kind));
+      const kind = b.dataset.kind;
+      const price = M.price(game, kind);
+      const no = M.forbidden(game, kind);
+      setText(b.lastChild, no === 'ban' ? '–' : String(price));
+      b.disabled = !!no;
+      b.classList.toggle('poor', price > game.heat);
+      b.setAttribute('aria-pressed', String(armed === kind));
     }
     for (const b of els.panel.querySelectorAll('[data-cost]')) b.disabled = Number(b.dataset.cost) > game.heat;
   }
@@ -146,13 +185,13 @@
   /** Counts of each kind of ice in a wave, in order of appearance. */
   function waveKinds(n) {
     const list = new Map();
-    for (const [kind, count] of M.waveGroups(n)) list.set(kind, (list.get(kind) || 0) + count);
+    for (const { kind, count } of M.waveGroups(game.map, n)) list.set(kind, (list.get(kind) || 0) + count);
     return [...list];
   }
 
   /** The kind of ice that appears in wave n for the first time, if any. */
   function firstSeen(n) {
-    if (n > M.LAST_WAVE) return null;
+    if (n > M.lastWave(game)) return null;
     const before = new Set();
     for (let i = 1; i < n; i++) for (const [kind] of waveKinds(i)) before.add(kind);
     const fresh = waveKinds(n).find(([kind]) => !before.has(kind));
@@ -187,8 +226,17 @@
         g.append(iconCanvas(22, (k) => A.ice(k, kind, 11, 12 + r * 0.3, r)), `×${count}`);
         els.hint.append(g);
       }
-      const fresh = firstSeen(game.wave + 1);
-      if (fresh && game.wave) els.hint.append(ICE[fresh].text);
+      if (game.phase === 'build') {
+        const note = document.createElement('span');
+        note.className = 'note';
+        const fresh = firstSeen(game.wave + 1);
+        const { towers } = LEVELS[game.map].rules;
+        note.textContent = M.breaksOpen(game.map, game.wave + 1) ? 'The cracked ice will break open!'
+          : fresh && game.wave ? ICE[fresh].text
+            : towers ? `${game.towers.length} of ${towers} towers`
+              : game.wave ? '' : orders(LEVELS[game.map]) || '';
+        if (note.textContent) els.hint.append(note);
+      }
     } else if (game.phase === 'wave') {
       const fresh = firstSeen(game.wave);
       els.hint.textContent = fresh ? `${ICE[fresh].name}: ${ICE[fresh].text}` : 'Tap a tower to upgrade it.';
@@ -203,7 +251,7 @@
       b.type = 'button';
       b.dataset.kind = kind;
       b.title = `${T.name}: ${T.text} (${i + 1})`;
-      b.setAttribute('aria-label', `${T.name}, ${T.levels[0].cost} heat. ${T.text}`);
+      b.setAttribute('aria-label', `${T.name}. ${T.text}`);
       const cost = document.createElement('strong');
       cost.textContent = T.levels[0].cost;
       b.append(iconCanvas(40, (k) => A.tower(k, kind, 20, 23, { level: 1 })), T.short, cost);
@@ -308,7 +356,7 @@
   }
 
   function pickKind(kind) {
-    if (!game || game.phase === 'over' || game.phase === 'won') return;
+    if (!game || game.phase === 'over' || game.phase === 'won' || M.forbidden(game, kind)) return;
     if (spot) {
       const at = spot;
       spot = null;
@@ -321,7 +369,7 @@
   }
 
   function place(kind, c, r) {
-    if (TOWERS[kind].levels[0].cost > game.heat) {
+    if (M.price(game, kind) > game.heat) {
       Gamebox.toast('Not enough heat yet');
       Gamebox.sound('error');
       return false;
@@ -415,6 +463,8 @@
         splash(ev.x, ev.y, 14, ['#f2fbff', '#d8e2e8', '#9fb4bf'], 90);
         pop(ev.x, ev.y - 22, `−${ev.bite} fire`);
         Gamebox.sound('push');
+      } else if (ev.type === 'called') {
+        waveStarted();
       } else if (ev.type === 'cleared') {
         banner = { text: `Wave ${ev.wave} melted`, small: `+${ev.bonus} heat`, life: 0, max: 1.8 };
         Gamebox.sound('clear');
@@ -440,7 +490,7 @@
     const patches = game.towers.map((t) => ({ x: t.x, y: t.y, r: lookOf(t).thaw, seed: t.c * 13 + t.r + 1 })).filter((p) => p.r > 1);
     const fire = M.geometry[game.map].fire;
     patches.push({ x: fire.x, y: fire.y + 4, r: 22 + firePower * 36, seed: 3 });
-    A.land(c, game.map, theme, patches, spring);
+    A.land(c, game.map, theme, patches, { spring, wave: Math.max(1, game.wave) });
     groundDirty = false;
   }
 
@@ -482,10 +532,16 @@
     const r = M.radius(e);
     const wobble = reduced ? 0 : Math.sin(clock * 4 + e.id) * 0.6;
     const y = e.y + 3 + wobble * 0.4;
+    if (e.kind === 'fog') A.fog(ctx, e.x, e.y, M.FOG_REACH, reduced ? 0 : clock + e.id);
+    if (e.kind === 'core') A.coreRing(ctx, e.x, e.y, M.CORE_REACH, reduced ? 0.5 : (clock * 0.6 + e.id * 0.3) % 1);
     A.ice(ctx, e.kind, e.x, y, r, e.d / Math.max(6, r));
     if (e.brittle > 0) {
       // Salt shows as white grains on the ice.
       for (let i = 0; i < 4; i++) A.box(ctx, e.x + Math.cos(i * 2.1 + e.id) * r * 0.6 - 1, y - r * 0.3 + Math.sin(i * 1.7 + e.id) * r * 0.5 - 1, 2, 2, '#ffffff');
+    }
+    if (e.mended > 0) {
+      A.line(ctx, [[e.x + r + 2, y - 4], [e.x + r + 2, y + 2]], 1.8, '#ffffff');
+      A.line(ctx, [[e.x + r - 1, y - 1], [e.x + r + 5, y - 1]], 1.8, '#ffffff');
     }
     if (e.hot > 0 && !reduced) {
       const k = (clock * 1.6 + e.id * 0.37) % 1;
@@ -508,6 +564,14 @@
       t: reduced ? t.id : clock + t.id * 0.7, level: t.level, form: t.form, spin: l.spin,
       scale: (0.6 + 0.45 * grow) * (1 + l.kick * 0.12),
     });
+    if (t.chill) {
+      // Frost on a tower that stands in the fog.
+      A.oval(ctx, t.x, t.y, 17, 17, 'rgba(205,232,250,0.45)');
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + t.id;
+        A.line(ctx, [[t.x + Math.cos(a) * 11, t.y + Math.sin(a) * 11], [t.x + Math.cos(a) * 17, t.y + Math.sin(a) * 17]], 1.6, '#ffffff');
+      }
+    }
     for (let i = 0; i < t.level; i++) A.box(ctx, t.x + (i - (t.level - 1) / 2) * 6 - 2, t.y + 16.5, 4, 3, A.EMBER);
   }
 
@@ -623,7 +687,7 @@
       label(p.text, x, p.y - 6 - k * 16, 13);
     }
     ctx.globalAlpha = 1;
-    if (paused && game.phase === 'wave') label('Paused', WIDTH / 2, HEIGHT * 0.42, 26);
+    if (paused) label('Paused', WIDTH / 2, HEIGHT * 0.42, 26);
     else if (banner) {
       const k = banner.life / banner.max;
       ctx.globalAlpha = Math.min(1, k * 8, (1 - k) * 4);
@@ -659,7 +723,7 @@
       l.kick = Math.max(0, l.kick - dt * 2.5);
       if (t.kind === 'wind' && !reduced) l.spin += dt * (0.8 + l.kick * 9);
     }
-    const power = game.fire / M.FIRE_MAX;
+    const power = game.fire / M.fireMax(game);
     if (Math.abs(power - firePower) > 0.01) {
       firePower += (power - firePower) * (reduced ? 1 : ease);
       groundDirty = true;
@@ -691,7 +755,7 @@
     }
   }
 
-  const running = () => game.phase === 'wave' && !paused && els.maps.hidden && !Gamebox.modalOpen();
+  const running = () => (game.phase === 'wave' || M.counting(game)) && !paused && els.maps.hidden && !Gamebox.modalOpen();
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -702,7 +766,7 @@
     if (running()) {
       const couldCall = M.canCall(game);
       acc += dt * (fast ? 2 : 1);
-      while (acc >= STEP && game.phase === 'wave') {
+      while (acc >= STEP && (game.phase === 'wave' || M.counting(game))) {
         acc -= STEP;
         handle(M.step(game, STEP));
       }
@@ -728,7 +792,7 @@
   /** Saved data from another version or a broken save must not stop the page. */
   function validSave(saved) {
     const s = saved && saved.state;
-    return !!(s && MAPS[s.map] && Array.isArray(s.towers) && Array.isArray(s.ice) && Array.isArray(s.queue) && Array.isArray(s.puffs)
+    return !!(s && s.v === M.SAVE_VERSION && LEVELS[s.map] && Array.isArray(s.towers) && Array.isArray(s.ice) && Array.isArray(s.queue) && Array.isArray(s.puffs)
       && Number.isFinite(s.heat) && Number.isFinite(s.fire) && ['build', 'wave', 'won'].includes(s.phase)
       && s.towers.every((t) => TOWERS[t.kind]) && s.ice.every((e) => ICE[e.kind] && Number.isFinite(e.mass)));
   }
@@ -748,7 +812,7 @@
     puddles = [];
     banner = null;
     spring = 0;
-    firePower = game.fire / M.FIRE_MAX;
+    firePower = game.fire / M.fireMax(game);
     acc = 0;
     groundDirty = true;
     if (hideResult) hideResult();
@@ -760,7 +824,7 @@
   function startMap(i) {
     abandon();
     paused = false;
-    store.set('map', i);
+    shown = i;
     begin(M.create(i));
     saveGame();
     bringIntoView();
@@ -768,15 +832,17 @@
 
   /** Put the run into the statistics: once as a game, later waves only raise the best. */
   function record(won) {
-    const mode = MAPS[game.map].id;
+    const mode = REGIONS[LEVELS[game.map].region].id;
+    const before = bestOf(game.map);
     const value = won || game.phase === 'build' ? game.wave : Math.max(0, game.wave - 1);
     if (recorded) {
-      const before = Gamebox.best(mode);
       Gamebox.seedBest(mode, value);
-      return { newBest: before != null && value > before, best: Gamebox.best(mode), value };
+    } else {
+      recorded = true;
+      Gamebox.record({ mode, won, value });
     }
-    recorded = true;
-    return Object.assign(Gamebox.record({ mode, won, value }), { value });
+    keepResult(game.map, won ? M.stars(game.fire, M.fireMax(game)) : 0, value);
+    return { newBest: before > 0 && value > before, best: bestOf(game.map), value };
   }
 
   /** A run the player walks away from still counts. */
@@ -793,12 +859,6 @@
     spot = null;
     banner = null;
     const r = record(won);
-    if (won) {
-      const stars = store.get('stars', {});
-      const id = MAPS[game.map].id;
-      stars[id] = Math.max(stars[id] || 0, M.stars(game.fire));
-      store.set('stars', stars);
-    }
     saveGame();
     refresh();
     Gamebox.sound(won ? 'win' : 'lose');
@@ -806,27 +866,33 @@
   }
 
   function showEnd(won, r, delay) {
-    const again = { label: 'Play again', onClick: () => startMap(game.map) };
-    const maps = { label: 'Maps', onClick: openMaps };
+    const level = LEVELS[game.map];
+    const max = M.fireMax(game);
+    const n = M.stars(game.fire, max);
+    const next = game.map + 1 < LEVELS.length ? game.map + 1 : null;
+    const levels = { label: 'Levels', onClick: openMaps };
     const art = document.createElement('div');
     if (won) {
       art.className = 'result-stars';
-      art.textContent = starText(M.stars(game.fire));
+      art.textContent = starText(n);
       art.setAttribute('role', 'img');
-      art.setAttribute('aria-label', `${M.stars(game.fire)} of 3 stars`);
+      art.setAttribute('aria-label', `${n} of 3 stars`);
     }
     if (hideResult) hideResult();
     hideResult = Gamebox.showResult(els.result, {
-      title: won ? 'Spring is here!' : 'The fire is out',
+      title: won ? (next == null ? 'Winter is over!' : 'Spring is here!') : 'The fire is out',
       tone: won ? 'win' : 'lose',
       lines: won
-        ? [`${MAPS[game.map].name} thawed · fire ${game.fire}/${M.FIRE_MAX}`, M.stars(game.fire) < 3 ? 'Keep the fire untouched for three stars.' : null]
-        : [`You melted ${r.value} ${r.value === 1 ? 'wave' : 'waves'}.`, r.best != null && r.best > r.value ? `Best: ${r.best}` : null],
+        ? [`${level.name} thawed · fire ${game.fire}/${max}`, n < 3 ? 'Keep the fire untouched for three stars.' : null]
+        : [`You melted ${r.value} of ${level.waves} waves.`, r.best > r.value ? `Best: ${r.best}` : null],
       newBest: !won && r.newBest,
       newBestText: 'New best wave!',
       actions: won
-        ? [{ label: 'Endless waves', primary: true, onClick: goEndless }, maps]
-        : [Object.assign(again, { primary: true }), maps],
+        ? [
+          ...(next == null ? [] : [{ label: 'Next level', primary: true, onClick: () => startMap(next) }]),
+          { label: 'Endless', primary: next == null, onClick: goEndless }, levels,
+        ]
+        : [{ label: 'Try again', primary: true, onClick: () => startMap(game.map) }, levels],
       delay,
     });
     if (won) els.result.querySelector('.result-inner').prepend(art);
@@ -846,75 +912,141 @@
   function callWave() {
     if (!M.callWave(game)) return;
     paused = false;
+    waveStarted();
+  }
+
+  function waveStarted() {
     const fresh = firstSeen(game.wave);
-    banner = { text: `Wave ${game.wave}`, small: fresh && game.wave > 1 ? `New: ${ICE[fresh].name}` : null, life: 0, max: 1.6 };
-    Gamebox.sound('flag');
+    const breaks = M.breaksOpen(game.map, game.wave);
+    banner = {
+      text: breaks ? 'The ice breaks open!' : `Wave ${game.wave}`,
+      small: breaks ? `Wave ${game.wave}` : fresh && game.wave > 1 ? `New: ${ICE[fresh].name}` : null,
+      life: 0, max: breaks ? 2.2 : 1.6,
+    };
+    if (breaks) groundDirty = true;
+    Gamebox.sound(breaks ? 'boom' : 'flag');
     refresh();
     saveGame();
   }
 
   function togglePause() {
-    if (game.phase !== 'wave') return;
+    if (game.phase !== 'wave' && !M.counting(game)) return;
     paused = !paused;
     showHud();
   }
 
-  // ---------- choosing a map
+  // ---------- choosing a level
+
+  let shown = 0; // the level whose details are shown
+
+  function thumbnail(i) {
+    const c = document.createElement('canvas');
+    const k = (dpr * 52) / WIDTH;
+    c.width = Math.round(WIDTH * k);
+    c.height = Math.round(HEIGHT * k);
+    const cc = c.getContext('2d');
+    cc.scale(k, k);
+    const fire = M.geometry[i].fire;
+    A.land(cc, i, theme, [{ x: fire.x, y: fire.y, r: 58, seed: 3 }], { wave: 1, plain: true });
+    A.bonfire(cc, fire.x, fire.y + 8, 1.6, 0, theme);
+    return c;
+  }
+
+  const thumbs = new Map(); // theme and level -> canvas, drawn once
 
   function openMaps() {
-    const stars = store.get('stars', {});
-    els.maps.textContent = '';
-    const h = document.createElement('h2');
-    h.textContent = 'Choose a map';
-    els.maps.append(h);
-    MAPS.forEach((m, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'map-card';
-      const c = document.createElement('canvas');
-      const k = dpr / 5;
-      c.width = Math.round(WIDTH * k);
-      c.height = Math.round(HEIGHT * k);
-      const cc = c.getContext('2d');
-      cc.scale(k, k);
-      const fire = M.geometry[i].fire;
-      A.land(cc, i, theme, [{ x: fire.x, y: fire.y, r: 58, seed: 3 }]);
-      A.bonfire(cc, fire.x, fire.y + 4, 1, 0, theme);
-      const text = document.createElement('div');
-      const name = document.createElement('strong');
-      name.textContent = m.name;
-      const st = document.createElement('span');
-      st.className = 'stars';
-      st.textContent = starText(stars[m.id] || 0);
-      st.setAttribute('role', 'img');
-      st.setAttribute('aria-label', `${stars[m.id] || 0} of 3 stars`);
-      const info = document.createElement('span');
-      const best = Gamebox.best(m.id);
-      info.textContent = m.level + (best ? ` · best wave ${best}` : '');
-      text.append(name, st, info);
-      b.append(c, text);
-      b.addEventListener('click', () => chooseMap(i));
-      els.maps.append(b);
-    });
-    // The result card makes room, and comes back with the button below.
     const ended = game && (game.phase === 'won' || game.phase === 'over');
+    const list = document.createElement('div');
+    list.className = 'level-list';
+    const solved = LEVELS.filter((l, i) => starsOf(i)).length;
+    if (!game || ended || !(game.wave || game.towers.length)) shown = Math.min(LEVELS.length - 1, LEVELS.findIndex((l, i) => !starsOf(i)) >= 0 ? LEVELS.findIndex((l, i) => !starsOf(i)) : 0);
+    REGIONS.forEach((region, g) => {
+      const h = document.createElement('h3');
+      const own = LEVELS.map((l, i) => i).filter((i) => LEVELS[i].region === g);
+      h.textContent = region.name;
+      const sum = document.createElement('span');
+      sum.textContent = `★ ${own.reduce((a, i) => a + starsOf(i), 0)}/${own.length * 3}`;
+      h.append(sum);
+      const row = document.createElement('div');
+      row.className = 'level-row';
+      for (const i of own) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'level';
+        b.dataset.level = i;
+        const open = unlocked(i);
+        b.disabled = !open;
+        b.setAttribute('aria-label', `Level ${i + 1}, ${LEVELS[i].name}, ${open ? `${starsOf(i)} of 3 stars` : 'locked'}`);
+        const id = `${theme}${i}`;
+        if (!thumbs.has(id)) thumbs.set(id, thumbnail(i));
+        const n = document.createElement('span');
+        n.className = 'number';
+        n.textContent = i + 1;
+        const st = document.createElement('span');
+        st.className = 'stars';
+        st.textContent = open ? starText(starsOf(i)) : 'locked';
+        b.append(thumbs.get(id), n, st);
+        b.addEventListener('click', () => { shown = i; showLevel(); });
+        row.append(b);
+      }
+      list.append(h, row);
+    });
+    const info = document.createElement('div');
+    info.className = 'level-info';
+    els.maps.textContent = '';
+    els.maps.append(list, info);
+    // The result card makes room, and comes back with the button below.
     if (ended) els.result.hidden = true;
-    // A run in progress can be carried on with.
+    els.maps.hidden = false;
+    showLevel();
+    showHud();
+    const at = list.querySelector(`[data-level="${shown}"]`);
+    if (at && solved) list.scrollTop = Math.max(0, at.offsetTop - list.clientHeight / 2);
+  }
+
+  /** Name, rules and the play button of the picked level. */
+  function showLevel() {
+    for (const b of els.maps.querySelectorAll('.level')) b.setAttribute('aria-pressed', String(Number(b.dataset.level) === shown));
+    const L = LEVELS[shown];
+    const info = els.maps.querySelector('.level-info');
+    info.textContent = '';
+    const text = document.createElement('p');
+    const name = document.createElement('strong');
+    name.textContent = `${shown + 1} · ${L.name}`;
+    const order = orders(L);
+    const news = L.kinds.find((k) => !LEVELS.slice(0, shown).some((l) => l.kinds.includes(k)) && shown);
+    const facts = [
+      order,
+      L.lanes.some((l) => l.from > 1) ? 'Cracked ice breaks open later.' : null,
+      news ? `New: ${ICE[news].name}.` : null,
+    ].filter(Boolean);
+    const best = bestOf(shown);
+    const line = document.createElement('span');
+    line.textContent = `${L.waves} waves${best ? ` · best ${best}` : ''}${facts.length ? ` · ${facts.join(' ')}` : ''}`;
+    text.append(name, line);
+    const row = document.createElement('div');
+    row.className = 'level-actions';
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.className = 'btn';
+    play.textContent = 'Play';
+    play.addEventListener('click', () => chooseMap(shown));
+    row.append(play);
+    const ended = game && (game.phase === 'won' || game.phase === 'over');
     if (game && (ended || game.wave || game.towers.length)) {
       const back = document.createElement('button');
       back.type = 'button';
       back.className = 'btn ghost';
-      back.textContent = ended ? 'Back' : 'Back to the game';
+      back.textContent = 'Back';
       back.addEventListener('click', () => {
         els.maps.hidden = true;
         showHud();
         if (ended) els.result.hidden = false; else els.canvas.focus({ preventScroll: true });
         bringIntoView();
       });
-      els.maps.append(back);
+      row.prepend(back);
     }
-    els.maps.hidden = false;
-    showHud();
+    info.append(text, row);
   }
 
   async function chooseMap(i) {
@@ -973,7 +1105,7 @@
     } else if (k === ' ') {
       e.preventDefault();
       if (e.repeat) return;
-      if (game.phase === 'build') callWave(); else togglePause();
+      if (game.phase === 'build' && !M.counting(game)) callWave(); else togglePause();
     } else if (/^[1-6]$/.test(k)) {
       pickKind(TOWER_IDS[k - 1]);
     } else if (k === 'Escape') {
@@ -1014,11 +1146,11 @@
   const saved = store.get('game');
   if (validSave(saved)) {
     begin(saved.state, !!saved.recorded);
-    paused = game.phase === 'wave'; // come back to a standing game, not into the middle of a rush
+    paused = game.phase === 'wave' || M.counting(game); // come back to a standing game, not into the middle of a rush
     showHud();
     if (game.phase === 'won') { spring = 1; showEnd(true, {}, 0); }
   } else {
-    begin(M.create(Math.min(MAPS.length - 1, Math.max(0, Number(store.get('map', 0)) || 0))));
+    begin(M.create(0));
     openMaps();
   }
   fit();
